@@ -1,0 +1,260 @@
+import { clip } from "./text";
+import { clear, h } from "./dom";
+import { isSnowy, OverlayEngine } from "./overlay";
+import type { Hass } from "./types";
+
+/**
+ * Card for the Seasonal Hub app. It holds no devices and calls no device services: it reads
+ * what the app publishes in `sensor.seasonal_hub` and sends the app one of three commands
+ * (activate, revert, music) as a `seasonal_hub_command` event. What the house does is decided
+ * only by the configuration the admin saved in the app.
+ */
+
+export const HUB_SENSOR = "sensor.seasonal_hub";
+export const COMMAND_EVENT = "seasonal_hub_command";
+const HOLIDAY_ID = /^[a-z][a-z0-9_]{0,23}$/;
+
+export interface HubHoliday {
+  id: string;
+  name: string;
+  emoji: string;
+  enabled: boolean;
+  in_season: boolean;
+  active: boolean;
+  window: string;
+  has_music: boolean;
+  last: { at: string; action: string; ok: boolean; summary: string } | null;
+}
+
+export type Show = "in-season" | "always";
+
+export interface AppCardConfig {
+  title: string;
+  holiday?: string;
+  show: Show;
+  weather_entity?: string;
+}
+
+export type Command = "activate" | "revert" | "music";
+
+/** Reads the published holidays defensively: anything malformed is skipped. */
+export function readHolidays(hass: Hass | null): HubHoliday[] {
+  const raw = hass?.states[HUB_SENSOR]?.attributes.holidays;
+  if (!Array.isArray(raw)) return [];
+  const out: HubHoliday[] = [];
+  for (const r of raw) {
+    if (typeof r !== "object" || r === null) continue;
+    const o = r as Record<string, unknown>;
+    if (typeof o.id !== "string" || !HOLIDAY_ID.test(o.id) || typeof o.name !== "string") continue;
+    const last = o.last as Record<string, unknown> | null;
+    out.push({
+      id: o.id,
+      name: clip(o.name, 60),
+      emoji: typeof o.emoji === "string" ? clip(o.emoji, 8) : "🎁",
+      enabled: o.enabled === true,
+      in_season: o.in_season === true,
+      active: o.active === true,
+      window: typeof o.window === "string" ? clip(o.window, 40) : "",
+      has_music: o.has_music === true,
+      last: last && typeof last.summary === "string" ? { at: String(last.at ?? ""), action: String(last.action ?? ""), ok: last.ok === true, summary: clip(last.summary, 120) } : null,
+    });
+  }
+  return out;
+}
+
+export function normalizeAppConfig(raw: unknown): AppCardConfig {
+  if (typeof raw !== "object" || raw === null) throw new Error("Invalid configuration");
+  const r = raw as Record<string, unknown>;
+  const holiday = typeof r.holiday === "string" && HOLIDAY_ID.test(r.holiday) ? r.holiday : undefined;
+  if (r.holiday !== undefined && holiday === undefined) throw new Error("holiday must be an id such as christmas");
+  const cfg: AppCardConfig = {
+    title: typeof r.title === "string" && r.title.trim() ? clip(r.title.trim(), 60) : "Seasons",
+    show: r.show === "always" ? "always" : "in-season",
+  };
+  if (holiday) cfg.holiday = holiday;
+  if (typeof r.weather_entity === "string" && /^weather\.[a-z0-9_]{1,64}$/.test(r.weather_entity)) cfg.weather_entity = r.weather_entity;
+  return cfg;
+}
+
+const CSS = `
+:host{display:block}
+.card{display:block;border-radius:var(--ha-card-border-radius,12px);background:var(--ha-card-background,var(--card-background-color,#fff));color:var(--primary-text-color,#212121);padding:12px 16px}
+.head{display:flex;align-items:center;gap:12px;min-height:40px;cursor:pointer;list-style:none}
+.head::-webkit-details-marker{display:none}
+.emoji{font-size:1.8rem;line-height:1}
+.t{font-weight:600;display:block}.s{font-size:.85rem;opacity:.8;display:block}
+.rows{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.row{display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px solid var(--divider-color,#ddd)}
+.row .name{flex:1;min-width:0}
+.acts{display:flex;gap:6px;flex-wrap:wrap}
+button.a{all:unset;box-sizing:border-box;cursor:pointer;padding:6px 10px;min-height:32px;border-radius:8px;border:1px solid var(--divider-color,#ccc);font-size:.85rem}
+button.a:focus-visible{outline:3px solid var(--primary-color,#03a9f4)}
+button.a:disabled{opacity:.5;cursor:default}
+.badge{font-size:.72rem;padding:1px 8px;border-radius:999px;background:var(--secondary-background-color,#eee)}
+.badge.live{background:var(--primary-color,#03a9f4);color:var(--text-primary-color,#fff)}
+.msg{font-size:.8rem;padding-top:6px;min-height:1em}
+.empty{opacity:.8;font-size:.9rem}
+`;
+
+export class SeasonalHubAppCard extends HTMLElement {
+  static getStubConfig(): Record<string, unknown> {
+    return { type: "custom:seasonal-hub-app-card" };
+  }
+
+  private cfg: AppCardConfig = { title: "Seasons", show: "in-season" };
+  private _hass: Hass | null = null;
+  private root: ShadowRoot;
+  private msg = "";
+  private lastSig = "";
+  private opened = false;
+
+  constructor() {
+    super();
+    this.root = this.attachShadow({ mode: "open" });
+  }
+
+  setConfig(raw: unknown): void {
+    this.cfg = normalizeAppConfig(raw);
+    this.lastSig = "";
+    this.render();
+  }
+
+  set hass(v: Hass) {
+    this._hass = v;
+    const sig = JSON.stringify(v.states[HUB_SENSOR]?.attributes.holidays ?? null);
+    if (sig !== this.lastSig) {
+      this.lastSig = sig;
+      this.render();
+    }
+  }
+
+  get hass(): Hass | null {
+    return this._hass;
+  }
+
+  getCardSize(): number {
+    return this.cfg.holiday ? 1 : 2;
+  }
+
+  getGridOptions(): { columns: number; rows: "auto"; min_columns: number } {
+    return { columns: 6, rows: "auto", min_columns: 3 };
+  }
+
+  connectedCallback(): void {
+    OverlayEngine.get().acquire(this);
+    this.render();
+  }
+
+  disconnectedCallback(): void {
+    OverlayEngine.get().release(this);
+  }
+
+  /** The holidays this card shows. */
+  visibleHolidays(): HubHoliday[] {
+    const all = readHolidays(this._hass).filter((x) => x.enabled);
+    if (this.cfg.holiday) {
+      const one = all.find((x) => x.id === this.cfg.holiday);
+      if (!one) return [];
+      return this.cfg.show === "in-season" && !one.in_season ? [] : [one];
+    }
+    return all;
+  }
+
+  private snowy(): boolean {
+    const e = this.cfg.weather_entity;
+    return isSnowy(e && this._hass ? this._hass.states[e]?.state : undefined);
+  }
+
+  private egg(hol: HubHoliday): void {
+    const key = OverlayEngine.has(hol.id) ? hol.id : "confetti";
+    const res = OverlayEngine.get().play(key, { snowy: this.snowy(), glyph: hol.emoji });
+    this.say(res === "reduced-motion" ? "Animations are off (reduced motion is enabled)." : `${hol.emoji} ${hol.name} easter egg!`);
+  }
+
+  private async send(hol: HubHoliday, action: Command): Promise<void> {
+    if (!this._hass) return this.say("Home Assistant is not ready yet.");
+    try {
+      await this._hass.callWS({ type: "fire_event", event_type: COMMAND_EVENT, event_data: { holiday: hol.id, action } });
+      this.say(`${hol.name}: ${action} sent. The app will report back in a moment.`);
+    } catch (e) {
+      const m = e instanceof Error ? e.message : (e as { message?: unknown } | null)?.message;
+      this.say(`${hol.name}: could not send (${clip(String(m ?? "unknown error"), 100)}). Only Home Assistant admins can run holidays.`);
+    }
+  }
+
+  private say(text: string): void {
+    this.msg = text;
+    const el = this.root.querySelector(".msg");
+    if (el) el.textContent = text;
+  }
+
+  private buttons(hol: HubHoliday): HTMLElement {
+    const b = (label: string, fn: () => void, title: string): HTMLElement => {
+      const el = h("button", { class: "a", type: "button", title, text: label });
+      el.addEventListener("click", fn);
+      return el;
+    };
+    return h(
+      "span",
+      { class: "acts" },
+      b("Activate", () => void this.send(hol, "activate"), `Activate ${hol.name}`),
+      b("Revert", () => void this.send(hol, "revert"), `Put things back after ${hol.name}`),
+      hol.has_music ? b("♪", () => void this.send(hol, "music"), `Play ${hol.name} music`) : null,
+      b("✨", () => this.egg(hol), `${hol.name} easter egg`),
+    );
+  }
+
+  private row(hol: HubHoliday): HTMLElement {
+    return h(
+      "div",
+      { class: "row" },
+      h("span", { class: "emoji", "aria-hidden": "true", text: hol.emoji }),
+      h(
+        "span",
+        { class: "name" },
+        h("span", { class: "t", text: hol.name }),
+        h("span", { class: "s" }, hol.window, " ", h("span", { class: `badge${hol.in_season ? " live" : ""}`, text: hol.active ? "Active" : hol.in_season ? "In season" : "Off season" })),
+      ),
+      this.buttons(hol),
+    );
+  }
+
+  private render(): void {
+    clear(this.root);
+    const hols = this.visibleHolidays();
+    const parts: Node[] = [h("style", { text: CSS })];
+    const missing = this._hass !== null && !this._hass.states[HUB_SENSOR];
+    if (this.cfg.holiday && hols.length === 0 && !missing) {
+      // Off season (or disabled): show nothing at all. Hide the host too so a stacked layout closes up.
+      this.style.display = "none";
+      this.dispatchEvent(new CustomEvent("card-visibility-changed", { detail: { value: false }, bubbles: true, composed: true }));
+      this.root.append(...parts);
+      return;
+    }
+    this.style.display = "";
+    this.dispatchEvent(new CustomEvent("card-visibility-changed", { detail: { value: true }, bubbles: true, composed: true }));
+    if (missing) {
+      parts.push(h("div", { class: "card empty", text: "Seasonal Hub app not found. Install and start the app, then open its panel to set it up." }));
+    } else if (this.cfg.holiday) {
+      parts.push(h("div", { class: "card" }, this.row(hols[0] as HubHoliday), h("div", { class: "msg", role: "status", "aria-live": "polite", text: this.msg })));
+    } else {
+      const live = hols.filter((x) => x.in_season);
+      const first = live[0];
+      const summary = first ? `${first.name} season${live.length > 1 ? ` +${live.length - 1}` : ""}` : hols.length ? `${hols.length} holidays` : "No holidays enabled yet";
+      const det = h("details", { class: "card" });
+      if (this.opened) det.setAttribute("open", "");
+      det.addEventListener("toggle", () => {
+        this.opened = det.hasAttribute("open");
+      });
+      det.append(
+        h("summary", { class: "head", "aria-label": `${this.cfg.title}: ${summary}` },
+          h("span", { class: "emoji", "aria-hidden": "true", text: first?.emoji ?? "🎁" }),
+          h("span", {}, h("span", { class: "t", text: this.cfg.title }), h("span", { class: "s", text: summary }))),
+        h("div", { class: "rows" }, ...hols.map((x) => this.row(x))),
+        h("div", { class: "msg", role: "status", "aria-live": "polite", text: this.msg }),
+      );
+      parts.push(det);
+    }
+    this.root.append(...parts);
+  }
+}

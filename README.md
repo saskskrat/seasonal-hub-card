@@ -7,6 +7,22 @@ A HACS dashboard card for Home Assistant. A compact launcher opens a popup that 
 > [!IMPORTANT]
 > **Honest status:** this card was built and unit-tested against mocked Home Assistant objects only. It has **not** been run in a live Home Assistant yet. See [Status](#-status-what-is-untested).
 
+## 🧩 New: the Seasonal Hub app (v0.2)
+
+This repository now holds two things that work together:
+
+| Part | What it is | Where |
+|---|---|---|
+| **Seasonal Hub app** | A Home Assistant app with an **admin-only sidebar panel**. You set up every holiday there: dates, lights, speakers, Music Assistant playlists, how things are put back. Its backend switches the house on and off by itself, and keeps snapshots on disk so a restart cannot lose the way back. | `app/` |
+| **Dashboard cards** | `custom:seasonal-hub-app-card`: one launcher card, or one card per holiday that **hides itself off season**. They hold no devices and call no device services; they only ask the app to run a holiday. | `src/appcard.ts` |
+| **Standalone card** | The original `custom:seasonal-hub-card`, configured in YAML, no app needed. Unchanged. | `src/card.ts` |
+
+**Install the app:** Settings → Apps → App store → ⋮ → Repositories → add this repository's URL → install **Seasonal Hub** → Start. It appears in the sidebar for admins (and under Settings → Apps → Seasonal Hub → *Open web UI*). Then install the cards from the Marketplace (category *Plugin*) and copy a snippet from the panel's **Dashboard cards** tab.
+
+**How the pieces talk:** the app publishes `sensor.seasonal_hub` and one `binary_sensor.seasonal_hub_<holiday>_in_season` per holiday (no device names in them). A card sends a `seasonal_hub_command` event with a holiday id and one of `activate`, `revert`, `music`. The app looks up what to do in the configuration the admin saved. The panel is reachable only through Home Assistant's ingress gateway, and the app opens no network port.
+
+**Not verified in a live Home Assistant yet:** everything in this section was tested against a fake Home Assistant (a real WebSocket server speaking the protocol) and a mocked DOM. Open questions are listed in [Status](#-status-what-is-untested): who may fire the command event (probably admins only), how the published sensors behave across a Home Assistant restart, and the panel's look in a real browser.
+
 [Screenshots](#-screenshots) · [Requirements](#-requirements) · [Install](#-install-with-hacs) · [Configuration](#-configuration) · [Holidays](#-built-in-holidays-and-options) · [Easter eggs](#-easter-eggs) · [Automation](#-automatic-activation-needs-an-automation) · [Status](#-status-what-is-untested) · [Before you publish](#-before-you-publish)
 
 ---
@@ -29,8 +45,8 @@ A HACS dashboard card for Home Assistant. A compact launcher opens a popup that 
 
 ## 📦 Install with HACS
 
-1. HACS → three-dot menu → **Custom repositories**.
-2. Add `https://github.com/OWNER/seasonal-hub-card` with category **Dashboard**. `OWNER` is a placeholder: replace it with the GitHub account that publishes the repository (this repository has not been published yet).
+1. Home Assistant 2026.11 and newer: Settings → Marketplace → add a custom repository. Older versions: HACS → three-dot menu → **Custom repositories**.
+2. Add `https://github.com/OWNER/seasonal-hub-card` with category **Plugin** (HACS calls it *Dashboard*). `OWNER` is a placeholder: replace it with the GitHub account that publishes the repository.
 3. Install **Seasonal Hub Card**, then reload the browser.
 4. Edit a dashboard → **Add card** → **Seasonal Hub Card**, and use the visual editor.
 

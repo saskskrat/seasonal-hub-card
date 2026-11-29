@@ -1,0 +1,131 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { ENTITY_DOMAINS } from "../../src/config";
+import { listMaEntries, listPlaylists } from "../../src/music";
+import type { Hass } from "../../src/types";
+import type { Engine } from "./engine";
+import { publicView } from "./publish";
+import type { Store } from "./store";
+
+/** The Supervisor's ingress gateway. The docs say to accept connections from this address only. */
+export const INGRESS_PEER = "172.30.32.2";
+const MAX_BODY = 256 * 1024;
+
+export interface Deps {
+  store: Store;
+  engine: Engine;
+  hass: Hass & { connected: boolean; timeZone: string };
+  webDir: string;
+  now: () => Date;
+  /** Peers allowed besides the ingress gateway (tests and local development only). */
+  extraPeers?: readonly string[];
+  /** Called after the config was saved so the scheduler and the published state catch up. */
+  onConfigSaved: () => Promise<void>;
+}
+
+const STATIC: Record<string, { file: string; type: string }> = {
+  "/": { file: "index.html", type: "text/html; charset=utf-8" },
+  "/index.html": { file: "index.html", type: "text/html; charset=utf-8" },
+  "/app.js": { file: "app.js", type: "text/javascript; charset=utf-8" },
+  "/app.css": { file: "app.css", type: "text/css; charset=utf-8" },
+};
+
+const SECURITY_HEADERS: Record<string, string> = {
+  "Cache-Control": "no-store",
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "no-referrer",
+};
+
+function json(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), { status, headers: { ...SECURITY_HEADERS, "Content-Type": "application/json; charset=utf-8" } });
+}
+
+function fail(status: number, message: string): Response {
+  return json(status, { error: message });
+}
+
+function friendly(id: string, a: Record<string, unknown>): string {
+  return typeof a.friendly_name === "string" && a.friendly_name ? a.friendly_name : id;
+}
+
+async function readBody(req: Request): Promise<unknown> {
+  const len = Number(req.headers.get("content-length") ?? "0");
+  if (len > MAX_BODY) throw new Error("body too large");
+  const text = await req.text();
+  if (text.length > MAX_BODY) throw new Error("body too large");
+  return JSON.parse(text);
+}
+
+export function makeHandler(d: Deps): (req: Request, peer: string | null) => Promise<Response> {
+  const peers = new Set<string>([INGRESS_PEER, ...(d.extraPeers ?? [])]);
+  return async (req, peer) => {
+    if (!peer || !peers.has(peer)) return fail(403, "forbidden");
+    const url = new URL(req.url);
+    const path = url.pathname;
+    const method = req.method;
+
+    if (method === "GET" && STATIC[path]) {
+      const f = STATIC[path];
+      const p = join(d.webDir, f.file);
+      if (!existsSync(p)) return fail(404, "not found");
+      return new Response(readFileSync(p), { headers: { ...SECURITY_HEADERS, "Content-Type": f.type } });
+    }
+
+    if (!path.startsWith("/api/")) return fail(404, "not found");
+
+    if (method !== "GET") {
+      if ((req.headers.get("content-type") ?? "").split(";")[0]?.trim() !== "application/json") return fail(415, "JSON only");
+      const site = req.headers.get("sec-fetch-site");
+      if (site && site !== "same-origin" && site !== "none") return fail(403, "cross-site request refused");
+    }
+
+    try {
+      if (method === "GET" && path === "/api/state") {
+        return json(200, {
+          connected: d.hass.connected,
+          time_zone: d.hass.timeZone,
+          warnings: d.store.warnings,
+          holidays: publicView(d.store, d.now()),
+        });
+      }
+      if (method === "GET" && path === "/api/config") {
+        return json(200, { config: d.store.config, warnings: d.store.warnings });
+      }
+      if (method === "PUT" && path === "/api/config") {
+        const saved = d.store.saveConfig(await readBody(req));
+        await d.onConfigSaved();
+        return json(200, saved);
+      }
+      if (method === "GET" && path === "/api/entities") {
+        const out: Array<{ entity_id: string; name: string }> = [];
+        for (const [id, s] of Object.entries(d.hass.states)) {
+          const dom = id.split(".")[0] ?? "";
+          if (ENTITY_DOMAINS.includes(dom)) out.push({ entity_id: id, name: friendly(id, s.attributes) });
+        }
+        out.sort((a, b) => a.entity_id.localeCompare(b.entity_id));
+        return json(200, { entities: out });
+      }
+      if (method === "GET" && path === "/api/music/entries") {
+        return json(200, { entries: await listMaEntries(d.hass) });
+      }
+      if (method === "GET" && path === "/api/music/playlists") {
+        const entry = url.searchParams.get("entry") ?? "";
+        const q = url.searchParams.get("q") ?? undefined;
+        return json(200, { playlists: await listPlaylists(d.hass, entry, q) });
+      }
+      if (method === "POST" && path === "/api/run") {
+        const b = (await readBody(req)) as { holiday?: unknown; action?: unknown };
+        const id = typeof b.holiday === "string" ? b.holiday : "";
+        if (!d.store.config.holidays.some((h) => h.id === id)) return fail(404, "unknown holiday");
+        if (b.action === "activate") return json(200, await d.engine.activate(id, { music: d.store.config.holidays.find((h) => h.id === id)?.music_on_activate === true }));
+        if (b.action === "revert") return json(200, await d.engine.revert(id));
+        if (b.action === "music") return json(200, await d.engine.music(id));
+        return fail(400, "unknown action");
+      }
+      return fail(404, "not found");
+    } catch (e) {
+      const m = e instanceof Error ? e.message : "request failed";
+      return fail(400, m.length > 200 ? `${m.slice(0, 200)}...` : m);
+    }
+  };
+}

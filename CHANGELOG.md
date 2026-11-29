@@ -1,6 +1,13 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.2.0 (unreleased)
+
+- **Seasonal Hub app** (`app/`): a Home Assistant app with an admin-only sidebar panel (ingress), a TypeScript/Bun backend that activates and reverts holidays by the calendar, snapshots kept on disk so a restart cannot lose the way back, and published `sensor.seasonal_hub` plus one in-season binary sensor per holiday.
+- **App cards** (`custom:seasonal-hub-app-card`): a launcher card and per-holiday cards that hide themselves off season. They only send the app a command event and call no device services.
+- The panel lists your real lights, switches, scenes and speakers, loads Music Assistant playlists, and generates copy-paste card snippets.
+- Not run in a live Home Assistant yet.
+
+## 0.1.0
 
 - Initial release.
 - Launcher card plus popup: Esc closes, focus is trapped, the page behind it is inert and does not scroll, the back button closes it, text and button colours are at least 4.5:1 by calculation. Not yet seen on a phone or in a live dashboard.

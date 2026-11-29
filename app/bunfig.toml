@@ -1,0 +1,2 @@
+[test]
+# No fake DOM here: these tests use a real WebSocket and real files.
