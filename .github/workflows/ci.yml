@@ -23,7 +23,7 @@ jobs:
           bun-version: "1.4.3"
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
-      - run: bun test
+      - run: bun run test
       - run: bun run build
       # Not a hard check: whether `bun build --minify` writes byte-identical output on every OS has not been
       # confirmed (the committed file is built on the maintainer's machine). So CI builds on Linux, uploads the
@@ -35,3 +35,16 @@ jobs:
           name: dist-linux
           path: dist/seasonal-hub-card.js
           if-no-files-found: error
+      - run: bun run build:app
+      - name: Compare the app bundle with the committed one (informational)
+        run: git diff --quiet -- app/dist || echo "::warning::A fresh Linux build of app/dist differs from the committed bundle."
+      # The Supervisor builds the app image from app/ on the user's machine. This proves that build works (amd64).
+      - name: Build the app image
+        run: docker build --tag seasonal-hub-app:ci app
+      - name: The built image starts and refuses to run outside Home Assistant
+        run: |
+          set +e
+          out=$(docker run --rm seasonal-hub-app:ci 2>&1)
+          code=$?
+          echo "$out"
+          test "$code" -ne 0 && echo "$out" | grep -q "must run as a Home Assistant app"

@@ -1,14 +1,15 @@
 {
   "name": "seasonal-hub-card",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Home Assistant dashboard card: one-tap seasonal lights, music and overlay easter eggs.",
   "private": true,
   "type": "module",
   "license": "MIT",
   "scripts": {
     "build": "bun build src/main.ts --outfile dist/seasonal-hub-card.js --target browser --minify",
+    "build:app": "bun app/build.ts",
     "typecheck": "tsc --noEmit",
-    "test": "bun test"
+    "test": "bun test ./test && cd app && bun test"
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "^15.11.7",
