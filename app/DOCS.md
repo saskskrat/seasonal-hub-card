@@ -6,14 +6,22 @@ Dresses your house for the holidays by itself. You choose the holidays, lights, 
 
 Admins see **Seasonal Hub** in the sidebar. You can also use *Settings → Apps → Seasonal Hub → Open web UI*.
 
-## Set up a holiday
+## Set up once, in Main settings
 
-1. **Holidays** tab → tap a holiday.
-2. **Schedule:** leave the default dates, or change them. Easter and Thanksgiving move each year on their own.
-3. **Lights and devices:** add a device and pick what it does (on with a colour and brightness, off, or a scene). Before anything changes, the app saves how each light and switch was.
-4. **Music:** press *Find instances*, then *Load playlists*, choose one, and add speakers with a volume.
-5. **When the season ends:** the default restores everything exactly as it was.
-6. **Save changes.** Use **Try it now** to check it on your real house.
+Open the **Main settings** tab. Everything you set here applies to every holiday.
+
+1. **Lights and devices:** add a device and pick what it does (on with a colour and brightness, off, or a scene). Before anything changes, the app saves how each light and switch was.
+2. **Music:** press *Find instances*, search for a playlist, choose one, and add speakers with a volume.
+3. **When the season ends:** the default restores everything exactly as it was.
+4. **Save changes.**
+
+## Change one holiday
+
+Open the **Holidays** tab and tap a holiday.
+
+- **Schedule:** leave the default dates, or change them. Easter and Thanksgiving move each year on their own.
+- **Devices, Music and When the season ends** each have a **Use the main settings** switch, on by default. Turn it off to give that holiday its own list, which starts as a copy of the main one. Turn it back on and the main settings apply again (your holiday-specific values are kept, just not used).
+- Use **Try it now** to run it on your real house. It stays on until you press **Revert now**.
 
 From then on the app handles it. It checks the calendar every minute and also when Home Assistant starts, so a restart or a few days of downtime never loses the way back.
 

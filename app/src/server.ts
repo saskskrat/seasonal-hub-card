@@ -21,6 +21,8 @@ export interface Deps {
   extraPeers?: readonly string[];
   /** Called after the config was saved so the scheduler and the published state catch up. */
   onConfigSaved: () => Promise<void>;
+  /** Called after a run from the panel, to republish the sensors. */
+  onRan?: () => Promise<void>;
 }
 
 const STATIC: Record<string, { file: string; type: string }> = {
@@ -89,7 +91,7 @@ export function makeHandler(d: Deps): (req: Request, peer: string | null) => Pro
         });
       }
       if (method === "GET" && path === "/api/config") {
-        return json(200, { config: d.store.config, warnings: d.store.warnings });
+        return json(200, { config: d.store.config, defaults: d.store.defaults, inherit: d.store.inherit, warnings: d.store.warnings });
       }
       if (method === "PUT" && path === "/api/config") {
         const saved = d.store.saveConfig(await readBody(req));
@@ -116,11 +118,16 @@ export function makeHandler(d: Deps): (req: Request, peer: string | null) => Pro
       if (method === "POST" && path === "/api/run") {
         const b = (await readBody(req)) as { holiday?: unknown; action?: unknown };
         const id = typeof b.holiday === "string" ? b.holiday : "";
-        if (!d.store.config.holidays.some((h) => h.id === id)) return fail(404, "unknown holiday");
-        if (b.action === "activate") return json(200, await d.engine.activate(id, { music: d.store.config.holidays.find((h) => h.id === id)?.music_on_activate === true }));
-        if (b.action === "revert") return json(200, await d.engine.revert(id));
-        if (b.action === "music") return json(200, await d.engine.music(id));
-        return fail(400, "unknown action");
+        if (!d.store.effective().holidays.some((h) => h.id === id)) return fail(404, "unknown holiday");
+        const music = d.store.effective().holidays.find((h) => h.id === id)?.music_on_activate === true;
+        let ran;
+        if (b.action === "activate") ran = await d.engine.activate(id, { music, manual: true });
+        else if (b.action === "revert") ran = await d.engine.revert(id);
+        else if (b.action === "music") ran = await d.engine.music(id);
+        else return fail(400, "unknown action");
+        // Cards read the published sensors, so refresh them now instead of at the next heartbeat.
+        await d.onRan?.().catch(() => undefined);
+        return json(200, ran);
       }
       return fail(404, "not found");
     } catch (e) {

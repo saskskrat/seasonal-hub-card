@@ -108,3 +108,25 @@ describe("helpers", () => {
     expect(wallClock("America/Chicago", utc).getDate()).toBe(30);
   });
 });
+
+describe("a holiday started by hand is not undone by the calendar", () => {
+  test("Try it now out of season stays on across ticks until reverted by hand", async () => {
+    const { store, engine, hass } = setup();
+    await engine.activate("christmas", { music: false, manual: true });
+    const calls = hass.calls.length;
+    expect((await tick(store, engine, d("2026-11-15"))).reverted).toEqual([]);
+    expect((await tick(store, engine, d("2026-11-16"))).reverted).toEqual([]);
+    expect(hass.calls.length).toBe(calls);
+    await engine.revert("christmas");
+    expect(store.state.holidays.christmas?.active).toBe(false);
+    expect(hass.states["light.tree"]?.attributes.brightness).toBe(200);
+  });
+
+  test("when the season arrives it joins the calendar and reverts after it", async () => {
+    const { store, engine } = setup();
+    await engine.activate("christmas", { music: false, manual: true });
+    await tick(store, engine, d("2026-12-05"));
+    expect(store.state.holidays.christmas?.manual).toBe(false);
+    expect((await tick(store, engine, d("2026-12-27"))).reverted).toEqual(["christmas"]);
+  });
+});
