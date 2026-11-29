@@ -1,0 +1,30 @@
+# Changelog
+
+## 0.1.0 (unreleased)
+
+- Initial release.
+- Launcher card plus popup: Esc closes, focus is trapped, the page behind it is inert and does not scroll, the back button closes it, text and button colours are at least 4.5:1 by calculation. Not yet seen on a phone or in a live dashboard.
+- Seven built-in holidays with default date windows, plus custom holidays.
+- Per-holiday devices, speakers, Music Assistant playlist, snapshot or script revert.
+- Overlay easter eggs for every holiday on one shared canvas engine. Window events are handled once per page.
+- Visual editor that keeps unknown keys and does not expand defaults, JSON export/import, per-holiday automation YAML generator.
+- Import shows every entity it would touch and needs an explicit Apply. It never takes `tap_action` or `confirm_threshold` from a file, and imported holidays always ask for confirmation. Scripts and buttons always ask for confirmation.
+- Revert checks the snapshot before it stops music and says plainly when the snapshot was lost. Activate and revert with no devices say "No devices configured".
+- `media_player` entities are not part of the snapshot. Shuffle is sent only after a successful play.
+- Generated automations catch up after Home Assistant was down (date window, `homeassistant` start trigger, once per season), never overwrite an existing snapshot, and stop if the snapshot step fails.
+- Control, C1, line and paragraph separator characters are removed from names and escaped in generated YAML.
+- `getGridOptions` for the sections view. Launcher `tap_action` results and errors are shown under the card.
+- CI: pinned actions and bun version, `main` plus pull requests only, split read-only build job and write-only release job, tag must equal the `package.json` version.
+- Round two (red-team findings):
+  - A snapshot lost to a Home Assistant restart can no longer strand the lights silently: Activate over lights that already look like the holiday asks first ("Keep current as normal" or Cancel) and says Revert will not be able to restore normal lights.
+  - One action at a time per holiday, and the plan trusts its own recent create/delete over stale `hass.states` for 15 seconds: double taps, Enter twice and two panels send one `scene.create`.
+  - Generated YAML is now three automations per holiday (activate, season marker, revert). The activate guard is the marker, so a failed snapshot is reported with a persistent notification and retried (hourly) instead of using up the season; revert retries until it succeeds and its window lasts until the next season (the 7-day cap is gone); a lost snapshot is reported once.
+  - Generated music runs per speaker in `parallel` sequences, so a failed play skips only its own shuffle (parity with the card). Generating in January includes a season that wraps the new year. Holidays that start the same day are staggered by their position in the config, and revert runs in the opposite order.
+  - Escape and the Tab trap work on the document while a panel is open (they stopped after Confirm removed the focused button), focus returns to the holiday name after Confirm, and only the newest of several panels answers Escape.
+  - The page lock (inert, aria-hidden, scroll) is reference counted: closing two panels in either order restores the page.
+  - The visual editor keeps what the card ignores (invalid-id and over-limit holidays, rejected devices, unknown keys inside devices, speakers, playlist, revert, window) and shows a warning box that lists it.
+  - Braces (`{{`, `{%`, `{#`) are removed from user text that reaches a service call or generated YAML; playlist ids with braces are refused.
+  - Names, emoji and effects are cut by code points and lone surrogates are removed.
+  - CI builds dist on Linux and uploads it as an artifact (informational diff only); the committed dist stays the release asset.
+  - Tests: the mock `hass` applies state changes after the call returns (configurable delay, `restart()`, `settle()`), and several weak tests were replaced by ones that fail on a plausible regression.
+- Not yet tested against a live Home Assistant.

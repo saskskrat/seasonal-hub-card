@@ -1,0 +1,37 @@
+name: CI
+
+# Push to main and pull requests only, so a branch with an open PR is not built twice.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4.3"
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun test
+      - run: bun run build
+      # Not a hard check: whether `bun build --minify` writes byte-identical output on every OS has not been
+      # confirmed (the committed file is built on the maintainer's machine). So CI builds on Linux, uploads the
+      # result as an artifact and only warns when it differs. The COMMITTED dist stays the release asset source.
+      - name: Compare with the committed dist (informational)
+        run: git diff --quiet -- dist/seasonal-hub-card.js || echo "::warning::A fresh Linux build differs from the committed dist. Download the dist-linux artifact and compare."
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-linux
+          path: dist/seasonal-hub-card.js
+          if-no-files-found: error
