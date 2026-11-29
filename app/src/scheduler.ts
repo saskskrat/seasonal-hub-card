@@ -36,11 +36,13 @@ export interface TickReport {
  */
 export async function tick(store: Store, engine: Engine, now: Date): Promise<TickReport> {
   const report: TickReport = { activated: [], reverted: [] };
-  const hols: HolidayCfg[] = store.config.holidays;
+  const hols: HolidayCfg[] = store.effective().holidays;
   for (const h of [...hols].reverse()) {
     const st = store.holiday(h.id);
     const wanted = h.enabled && isInSeason(h.window, now);
-    if (st.active && !wanted) {
+    // Once its season arrives, a holiday started by hand is under the calendar's control like any other.
+    if (wanted && st.manual) st.manual = false;
+    if (st.active && !wanted && !st.manual) {
       const r = await engine.revert(h.id);
       if (r.ok) report.reverted.push(h.id);
     }

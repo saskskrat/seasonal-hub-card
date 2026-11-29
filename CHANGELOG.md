@@ -3,9 +3,13 @@
 ## 0.2.0 (unreleased)
 
 - **Seasonal Hub app** (`app/`): a Home Assistant app with an admin-only sidebar panel (ingress), a TypeScript/Bun backend that activates and reverts holidays by the calendar, snapshots kept on disk so a restart cannot lose the way back, and published `sensor.seasonal_hub` plus one in-season binary sensor per holiday.
+- **Main settings plus per-holiday overrides:** set devices, music and the way things are put back once, and let any holiday override a section (devices, music, or revert) on its own. A configuration made before this keeps behaving the same.
+- **Fix:** the panel could not open a holiday that had a device configured (a read-only DOM property was assigned). It now opens every holiday.
+- **Fix:** "Try it now" out of season is no longer undone by the calendar within a minute; it stays until you revert it. The cards now update right after a run.
+- **Panel:** playlist search.
 - **App cards** (`custom:seasonal-hub-app-card`): a launcher card and per-holiday cards that hide themselves off season. They only send the app a command event and call no device services.
 - The panel lists your real lights, switches, scenes and speakers, loads Music Assistant playlists, and generates copy-paste card snippets.
-- Not run in a live Home Assistant yet.
+- Verified live: install from the app store, activate and revert of one light with an exact before-and-after match. Not yet seen in a browser: the panel and the cards.
 
 ## 0.1.0
 

@@ -87,7 +87,7 @@ export class Engine {
   ) {}
 
   private holiday(id: string): HolidayCfg | undefined {
-    return this.store.config.holidays.find((h) => h.id === id);
+    return this.store.effective().holidays.find((h) => h.id === id);
   }
 
   /** One action at a time per holiday. */
@@ -116,7 +116,7 @@ export class Engine {
     return last;
   }
 
-  activate(id: string, opts: { music: boolean }): Promise<LastRun> {
+  activate(id: string, opts: { music: boolean; manual?: boolean }): Promise<LastRun> {
     return this.serial(id, async () => {
       const h = this.holiday(id);
       if (!h) throw new Error(`unknown holiday ${id}`);
@@ -145,6 +145,8 @@ export class Engine {
       results.push(...dev.skipped);
       if (opts.music) results.push(...(await this.musicSteps(h)));
       st.active = this.store.state.snapshots[id] !== undefined || results.some((r) => r.ok && !r.warn && r.label !== "Snapshot");
+      // Started by hand (the panel or a card): the calendar must not undo it while the season is not running.
+      st.manual = opts.manual === true;
       return this.record(h, "activate", results);
     });
   }
@@ -191,6 +193,7 @@ export class Engine {
       }
       results.push(...plan.skipped.filter((s) => s.label !== "Restore snapshot"));
       st.active = this.store.state.snapshots[id] !== undefined;
+      st.manual = false;
       if (!usesSnapshot(h)) st.active = !okAll(results) ? st.active : false;
       return this.record(h, "revert", results);
     });

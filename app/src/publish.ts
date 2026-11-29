@@ -20,7 +20,7 @@ export function binaryId(id: string): string {
 }
 
 export function publicView(store: Store, now: Date): HolidayPublic[] {
-  return store.config.holidays.map((h) => {
+  return store.effective().holidays.map((h) => {
     const st = store.state.holidays[h.id];
     const last = st?.last;
     return {

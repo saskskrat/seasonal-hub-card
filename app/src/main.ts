@@ -69,10 +69,10 @@ function sync(): Promise<void> {
 async function command(data: Record<string, unknown>): Promise<void> {
   const id = typeof data.holiday === "string" ? data.holiday : "";
   const action = typeof data.action === "string" ? data.action : "";
-  const h = store.config.holidays.find((x) => x.id === id);
+  const h = store.effective().holidays.find((x) => x.id === id);
   if (!h || !h.enabled || !COMMANDS.has(action)) return;
   try {
-    if (action === "activate") await engine.activate(id, { music: h.music_on_activate });
+    if (action === "activate") await engine.activate(id, { music: h.music_on_activate, manual: true });
     else if (action === "revert") await engine.revert(id);
     else await engine.music(id);
   } catch (e) {
@@ -89,6 +89,7 @@ const handler = makeHandler({
   now,
   extraPeers,
   onConfigSaved: sync,
+  onRan: () => publish(ha, store, now()),
 });
 
 Bun.serve({
