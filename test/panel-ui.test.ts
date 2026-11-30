@@ -254,3 +254,20 @@ describe("V4 the dashboard picker starts where the person already is", () => {
     expect(picked(root)).toBe("Tablet");
   });
 });
+
+describe("V5 ambience switches", () => {
+  const box = (root: HTMLElement, label: string): HTMLInputElement =>
+    [...root.querySelectorAll('input[type="checkbox"]')].find((b) => b.closest("label")?.textContent?.includes(label)) as HTMLInputElement;
+
+  test("both are on by default, and turning snow off is saved", async () => {
+    const root = await mount();
+    expect(box(root, "Falling snow").checked).toBe(true);
+    expect(box(root, "Falling leaves").checked).toBe(true);
+    const snow = box(root, "Falling snow");
+    snow.checked = false;
+    snow.dispatchEvent(new Event("change"));
+    click(root, "Save changes");
+    await new Promise((r) => setTimeout(r, 20));
+    expect((cfg.ambience as { snow: boolean; leaves: boolean })).toEqual({ snow: false, leaves: true });
+  });
+});

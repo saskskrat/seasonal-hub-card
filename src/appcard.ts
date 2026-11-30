@@ -33,6 +33,8 @@ export interface AppCardConfig {
   holiday?: string;
   show: Show;
   weather_entity?: string;
+  /** Falling snow in the Christmas season and falling leaves in autumn, as the app publishes them. Default on. */
+  ambience: boolean;
 }
 
 export type Command = "activate" | "revert" | "music";
@@ -62,6 +64,15 @@ export function readHolidays(hass: Hass | null): HubHoliday[] {
   return out;
 }
 
+/** The ambient effect the app says is in season ("snow" or "leaves"), as an overlay id, or null. */
+export function readAmbience(hass: Hass | null): string | null {
+  const raw = hass?.states[HUB_SENSOR]?.attributes.ambience;
+  if (!Array.isArray(raw)) return null;
+  if (raw.includes("snow")) return "snow-ambient";
+  if (raw.includes("leaves")) return "leaves-ambient";
+  return null;
+}
+
 export function normalizeAppConfig(raw: unknown): AppCardConfig {
   if (typeof raw !== "object" || raw === null) throw new Error("Invalid configuration");
   const r = raw as Record<string, unknown>;
@@ -70,6 +81,7 @@ export function normalizeAppConfig(raw: unknown): AppCardConfig {
   const cfg: AppCardConfig = {
     title: typeof r.title === "string" && r.title.trim() ? clip(r.title.trim(), 60) : "Seasons",
     show: r.show === "always" ? "always" : "in-season",
+    ambience: r.ambience !== false,
   };
   if (holiday) cfg.holiday = holiday;
   if (typeof r.weather_entity === "string" && /^weather\.[a-z0-9_]{1,64}$/.test(r.weather_entity)) cfg.weather_entity = r.weather_entity;
@@ -101,7 +113,7 @@ export class SeasonalHubAppCard extends HTMLElement {
     return { type: "custom:seasonal-hub-app-card" };
   }
 
-  private cfg: AppCardConfig = { title: "Seasons", show: "in-season" };
+  private cfg: AppCardConfig = { title: "Seasons", show: "in-season", ambience: true };
   private _hass: Hass | null = null;
   private root: ShadowRoot;
   private msg = "";
@@ -117,6 +129,7 @@ export class SeasonalHubAppCard extends HTMLElement {
     this.cfg = normalizeAppConfig(raw);
     this.lastSig = "";
     this.render();
+    this.applyAmbience();
   }
 
   set hass(v: Hass) {
@@ -126,6 +139,15 @@ export class SeasonalHubAppCard extends HTMLElement {
       this.lastSig = sig;
       this.render();
     }
+    this.applyAmbience();
+  }
+
+  /** Switches the page's seasonal snow or leaves on or off to match what the app publishes. */
+  private applyAmbience(): void {
+    // A card with ambience switched off leaves it alone, so it never cancels the effect another card on the page asked for.
+    // A card that has no data yet knows nothing, so it must not switch off what another card started.
+    if (!this.isConnected || !this.cfg.ambience || !this._hass) return;
+    OverlayEngine.get().setAmbient(readAmbience(this._hass), { snowy: this.snowy() });
   }
 
   get hass(): Hass | null {
@@ -143,9 +165,11 @@ export class SeasonalHubAppCard extends HTMLElement {
   connectedCallback(): void {
     OverlayEngine.get().acquire(this);
     this.render();
+    this.applyAmbience();
   }
 
   disconnectedCallback(): void {
+    // Several cards share one overlay. Only the last one leaving switches it off (release does that).
     OverlayEngine.get().release(this);
   }
 

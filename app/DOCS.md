@@ -15,6 +15,8 @@ Open the **Main settings** tab. Everything you set here applies to every holiday
 3. **When the season ends:** the default restores everything exactly as it was.
 4. **Save changes.**
 
+4. **Ambience:** gentle falling snow while Christmas is in season, and falling leaves in September, October and November. They show on any dashboard that has a Seasonal Hub card, and both are on by default. A card can opt out with `ambience: false`. Nothing falls for anyone whose device asks to reduce motion.
+
 ## Change one holiday
 
 Open the **Holidays** tab and tap a holiday.

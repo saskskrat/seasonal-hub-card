@@ -1,3 +1,4 @@
+import { defaultAmbience, normalizeAmbience, type Ambience } from "./ambience";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { normalizeConfig } from "../../src/config";
@@ -67,6 +68,7 @@ export class Store {
   /** Main settings shared by every holiday that does not override a section. */
   defaults: Settings = emptySettings();
   inherit: Inherit = {};
+  ambience: Ambience = defaultAmbience();
   warnings: string[];
   state: AppState = { holidays: {}, snapshots: {} };
 
@@ -80,6 +82,7 @@ export class Store {
     const r = (raw ?? {}) as Record<string, unknown>;
     this.defaults = normalizeSettings(r.defaults);
     this.inherit = normalizeInherit(r.inherit, new Set(this.config.holidays.map((h) => h.id)));
+    this.ambience = normalizeAmbience(r.ambience);
     const s = readJson(this.statePath) as Partial<AppState> | null;
     if (s && typeof s === "object") {
       this.state = {
@@ -90,7 +93,7 @@ export class Store {
   }
 
   /** Validates and saves. Anything unsafe is dropped exactly as the card drops it. */
-  saveConfig(raw: unknown): { config: CardConfig; defaults: Settings; inherit: Inherit; warnings: string[] } {
+  saveConfig(raw: unknown): { config: CardConfig; defaults: Settings; inherit: Inherit; ambience: Ambience; warnings: string[] } {
     if (JSON.stringify(raw ?? null).length > MAX_BYTES) throw new Error("configuration is too large");
     const n = normalizeConfig(raw);
     const r = (raw ?? {}) as Record<string, unknown>;
@@ -98,8 +101,9 @@ export class Store {
     this.warnings = n.warnings;
     this.defaults = normalizeSettings(r.defaults);
     this.inherit = normalizeInherit(r.inherit, new Set(this.config.holidays.map((h) => h.id)));
-    atomicWrite(this.cfgPath, JSON.stringify({ ...n.config, defaults: this.defaults, inherit: this.inherit }, null, 2));
-    return { config: this.config, defaults: this.defaults, inherit: this.inherit, warnings: this.warnings };
+    this.ambience = normalizeAmbience(r.ambience);
+    atomicWrite(this.cfgPath, JSON.stringify({ ...n.config, defaults: this.defaults, inherit: this.inherit, ambience: this.ambience }, null, 2));
+    return { config: this.config, defaults: this.defaults, inherit: this.inherit, ambience: this.ambience, warnings: this.warnings };
   }
 
   /** The holidays as they will run: main settings applied wherever a holiday does not override. */

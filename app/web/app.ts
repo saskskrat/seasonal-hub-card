@@ -21,7 +21,8 @@ interface RunResult { summary: string; ok: boolean; results: RunLine[] }
 interface Ent { entity_id: string; name: string; caps?: LightCaps }
 interface DashInfo { url_path: string | null; title: string }
 interface ViewInfo { index: number; title: string; type: string }
-interface ConfigReply { config: CardConfig; defaults: Settings; inherit: Inherit; warnings: string[] }
+interface Ambience { snow: boolean; leaves: boolean }
+interface ConfigReply { config: CardConfig; defaults: Settings; inherit: Inherit; ambience?: Ambience; warnings: string[] }
 
 type Child = Node | string | null | undefined | false;
 type Props = Record<string, unknown>;
@@ -62,6 +63,7 @@ const S = {
   cfg: null as CardConfig | null,
   defaults: emptySettings() as Settings,
   inherit: {} as Inherit,
+  ambience: { snow: true, leaves: true } as Ambience,
   warnings: [] as string[],
   ents: [] as Ent[],
   editing: null as string | null,
@@ -93,6 +95,7 @@ async function loadAll(): Promise<void> {
   S.cfg = cf.config;
   S.defaults = cf.defaults;
   S.inherit = cf.inherit;
+  S.ambience = cf.ambience ?? { snow: true, leaves: true };
   S.warnings = cf.warnings;
   S.ents = en.entities;
   S.dirty = false;
@@ -101,7 +104,7 @@ async function loadAll(): Promise<void> {
 async function save(): Promise<void> {
   if (!S.cfg) return;
   try {
-    const r = await api<ConfigReply>("config", { method: "PUT", body: { ...S.cfg, defaults: S.defaults, inherit: S.inherit } });
+    const r = await api<ConfigReply>("config", { method: "PUT", body: { ...S.cfg, defaults: S.defaults, inherit: S.inherit, ambience: S.ambience } });
     await loadAll();
     say(r.warnings.length ? `Saved. ${r.warnings.length} value(s) were dropped as unsafe or invalid.` : "Saved.", r.warnings.length ? "warn" : "");
   } catch (e) {
@@ -413,6 +416,12 @@ function mainTab(): Node {
   return h("div", {},
     h("p", { class: "hint" }, "Set things up once here. Every holiday uses these unless you open it and choose to customise a section."),
     ...(["devices", "music", "revert"] as Section[]).flatMap((s) => [h("h2", {}, SECTION_EDITORS[s].title), ...SECTION_EDITORS[s].editor(d)]),
+    h("h2", {}, "Ambience"),
+    h("p", { class: "hint" }, "Gentle falling snow or leaves on any dashboard that shows a Seasonal Hub card, only while the season lasts. A card can opt out with ambience: false. Anyone who has asked their device to reduce motion sees none."),
+    h("div", { class: "row" },
+      h("label", { class: "switch" }, h("input", { type: "checkbox", checked: S.ambience.snow, onchange: (e: Event) => { S.ambience.snow = (e.target as HTMLInputElement).checked; touch(); } }), "Falling snow while Christmas is in season"),
+      h("label", { class: "switch" }, h("input", { type: "checkbox", checked: S.ambience.leaves, onchange: (e: Event) => { S.ambience.leaves = (e.target as HTMLInputElement).checked; touch(); } }), "Falling leaves in September, October and November"),
+    ),
     h("p", { class: "hint" }, "A device set to “Holiday look” gets each holiday's own colour, brightness and effect, so one list of devices dresses every season differently. Open a holiday to change its look."),
   );
 }
