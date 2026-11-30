@@ -33,6 +33,14 @@ nav button[aria-selected="true"] { color: var(--text); border-color: var(--accen
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
 .row > label { min-width: 110px; color: var(--muted); font-size: .88rem; }
 .row .grow { flex: 1; min-width: 140px; }
+.picker { position: relative; }
+.picker input { width: 100%; box-sizing: border-box; }
+.menu { position: absolute; z-index: 30; left: 0; right: 0; top: 100%; max-height: 280px; overflow-y: auto; background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
+.menu[hidden] { display: none; }
+.opt { display: flex; justify-content: space-between; gap: 12px; padding: 8px 12px; cursor: pointer; }
+.opt:hover { background: var(--chip); }
+.opt small { color: var(--muted); }
+.opt.none { color: var(--muted); cursor: default; }
 input[type="text"], input[type="number"], input[type="search"], select { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; min-width: 0; }
 input[type="range"] { min-width: 120px; }
 input[type="color"] { width: 38px; height: 32px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: none; }
