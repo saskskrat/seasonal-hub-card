@@ -549,12 +549,56 @@ function editor(hd: HolidayCfg): Node {
 
 let dashLoading = false;
 
+/** What the person chose last time, remembered in this browser so it is not asked again every visit. */
+const DASH_KEY = "seasonalHub.dashboard";
+interface DashMemory { path: string | null; views: Record<string, string> }
+
+function readMemory(): DashMemory | null {
+  try {
+    const m = JSON.parse(localStorage.getItem(DASH_KEY) ?? "null") as DashMemory | null;
+    return m && typeof m === "object" && typeof m.views === "object" && m.views !== null ? m : null;
+  } catch {
+    return null;
+  }
+}
+
+function remember(): void {
+  try {
+    const old = readMemory();
+    const views = { ...(old?.views ?? {}) };
+    const v = S.dash.views.find((x) => x.index === S.dash.view);
+    if (v) views[S.dash.path ?? ""] = v.title;
+    localStorage.setItem(DASH_KEY, JSON.stringify({ path: S.dash.path, views } satisfies DashMemory));
+  } catch {
+    /* storage unavailable: the choice just is not remembered */
+  }
+}
+
+/** The dashboard this person set as their own default in Home Assistant (stored in this browser), if it can be read. */
+function userDefaultPath(list: readonly DashInfo[]): string | null | undefined {
+  try {
+    const raw = localStorage.getItem("defaultPanel");
+    if (!raw) return undefined;
+    const v = JSON.parse(raw) as unknown;
+    if (v === "lovelace") return null;
+    if (typeof v === "string" && list.some((d) => d.url_path === v)) return v;
+  } catch {
+    /* not set, or not readable */
+  }
+  return undefined;
+}
+
 async function loadDashboards(): Promise<void> {
   if (dashLoading) return;
   dashLoading = true;
   try {
-    S.dash.list = (await api<{ dashboards?: DashInfo[] }>("dashboards")).dashboards ?? [];
-    await loadViews(S.dash.path);
+    const list = (await api<{ dashboards?: DashInfo[] }>("dashboards")).dashboards ?? [];
+    S.dash.list = list;
+    // Last choice first, then the person's own default dashboard, then the Overview.
+    const saved = readMemory();
+    const known = (p: string | null | undefined): p is string | null => p !== undefined && list.some((d) => d.url_path === p);
+    const start = known(saved?.path) ? saved?.path ?? null : (userDefaultPath(list) ?? null);
+    await loadViews(start);
   } catch (e) {
     S.dash.list = [];
     S.dash.note = { text: e instanceof Error ? e.message : "Could not list dashboards", bad: true };
@@ -568,7 +612,9 @@ async function loadViews(path: string | null): Promise<void> {
   S.dash.view = -1;
   try {
     S.dash.views = (await api<{ views?: ViewInfo[] }>(`dashboards/views${path ? `?path=${encodeURIComponent(path)}` : ""}`)).views ?? [];
-    S.dash.view = S.dash.views.find((v) => v.type !== "panel")?.index ?? -1;
+    const want = readMemory()?.views[path ?? ""];
+    const usable = S.dash.views.filter((v) => v.type !== "panel");
+    S.dash.view = (usable.find((v) => v.title === want) ?? usable[0])?.index ?? -1;
     S.dash.note = null;
   } catch (e) {
     S.dash.note = { text: e instanceof Error ? e.message : "Could not read that dashboard", bad: true };
@@ -607,16 +653,21 @@ async function undoDashboard(): Promise<void> {
 function dashboardPicker(): Node {
   if (S.dash.list === null) return h("p", { class: "hint" }, "Loading your dashboards…");
   const usable = S.dash.views.filter((v) => v.type !== "panel");
+  const dashSel = h("select", { onchange: async (e: Event) => { await loadViews((e.target as HTMLSelectElement).value || null); remember(); } },
+    ...S.dash.list.map((d) => h("option", { value: d.url_path ?? "" }, d.title)));
+  const viewSel = h("select", { onchange: (e: Event) => { S.dash.view = Number((e.target as HTMLSelectElement).value); remember(); render(); } },
+    ...(usable.length ? usable.map((v) => h("option", { value: String(v.index) }, v.title)) : [h("option", { value: "-1" }, "No usable view")]));
+  // Chosen after the options exist: that is what every browser agrees on.
+  dashSel.value = S.dash.path ?? "";
+  viewSel.value = String(S.dash.view);
   return h("div", { class: "card", style: "margin-bottom:12px" },
     h("strong", {}, "Add to a dashboard"),
     h("div", { class: "sub" }, "Choose where, then press Add on a card below. I save the dashboard as it was first, and Undo puts it back."),
     h("div", { class: "row" },
       h("label", {}, "Dashboard"),
-      h("select", { onchange: (e: Event) => void loadViews((e.target as HTMLSelectElement).value || null) },
-        ...S.dash.list.map((d) => h("option", { value: d.url_path ?? "", selected: d.url_path === S.dash.path }, d.title))),
+      dashSel,
       h("label", {}, "View"),
-      h("select", { onchange: (e: Event) => { S.dash.view = Number((e.target as HTMLSelectElement).value); render(); } },
-        ...(usable.length ? usable.map((v) => h("option", { value: String(v.index), selected: v.index === S.dash.view }, v.title)) : [h("option", { value: "-1" }, "No usable view")])),
+      viewSel,
     ),
     S.dash.note ? h("div", { class: `msg ${S.dash.note.bad ? "bad" : ""}`, role: "status" }, S.dash.note.text) : null,
     S.dash.undo ? h("div", { class: "row" }, h("button", { class: "btn", onclick: () => void undoDashboard() }, "Undo the last add")) : null,

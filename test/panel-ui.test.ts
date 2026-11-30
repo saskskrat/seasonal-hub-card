@@ -27,7 +27,7 @@ function install(): void {
       if (init?.method === "PUT") cfg = JSON.parse(String(init.body));
       return body({ config: cfg, defaults: cfg.defaults ?? { devices: [], speakers: [], music_on_activate: false, revert: { mode: "snapshot", stop_music: true } }, inherit: cfg.inherit ?? {}, warnings: [] });
     }
-    if (u.endsWith("api/dashboards")) return body({ dashboards: [{ url_path: null, title: "Overview" }] });
+    if (u.endsWith("api/dashboards")) return body({ dashboards: [{ url_path: null, title: "Overview" }, { url_path: "johnhub", title: "JohnHub" }, { url_path: "tablet", title: "Tablet" }] });
     if (u.includes("api/dashboards/views")) return body({ views: [{ index: 0, title: "Home", type: "sections" }, { index: 1, title: "Kiosk", type: "panel" }] });
     if (u.endsWith("api/dashboards/add")) { added.push(JSON.parse(String(init?.body))); return body({ backup: "2026-11-29T10-00-00-000Z-abcd", message: 'Added to "Home".' }); }
     if (u.endsWith("api/dashboards/undo")) return body({ message: "Undone: the dashboard is back as it was." });
@@ -55,6 +55,7 @@ const useMainBoxes = (root: HTMLElement): HTMLInputElement[] =>
   ([...root.querySelectorAll('input[type="checkbox"]')] as HTMLInputElement[]).filter((b) => b.closest("label")?.textContent?.includes("Use the main settings"));
 
 beforeEach(() => {
+  localStorage.clear();
   added = [];
   cfg = {
     type: "custom:seasonal-hub-card",
@@ -214,5 +215,42 @@ describe("V3 add a card to a dashboard from the panel", () => {
     click(root, "Dashboard cards");
     await new Promise((r) => setTimeout(r, 30));
     expect([...root.querySelectorAll("option")].map((o) => o.textContent)).not.toContain("Kiosk");
+  });
+});
+
+describe("V4 the dashboard picker starts where the person already is", () => {
+  const picked = (root: HTMLElement): string => {
+    const sel = [...root.querySelectorAll("select")].find((x) => [...x.options].some((o) => o.textContent === "JohnHub")) as HTMLSelectElement;
+    return sel.options[sel.selectedIndex]?.textContent ?? "";
+  };
+
+  test("with nothing remembered it uses the dashboard set as the person's own default", async () => {
+    localStorage.setItem("defaultPanel", JSON.stringify("johnhub"));
+    const root = await mount();
+    click(root, "Dashboard cards");
+    await new Promise((r) => setTimeout(r, 40));
+    expect(picked(root)).toBe("JohnHub");
+  });
+
+  test("with no default set it falls back to the Overview", async () => {
+    const root = await mount();
+    click(root, "Dashboard cards");
+    await new Promise((r) => setTimeout(r, 40));
+    expect(picked(root)).toBe("Overview");
+  });
+
+  test("a choice made once is remembered next time, over the default", async () => {
+    localStorage.setItem("defaultPanel", JSON.stringify("johnhub"));
+    let root = await mount();
+    click(root, "Dashboard cards");
+    await new Promise((r) => setTimeout(r, 40));
+    const sel = [...root.querySelectorAll("select")].find((x) => [...x.options].some((o) => o.textContent === "Tablet")) as HTMLSelectElement;
+    sel.value = "tablet";
+    sel.dispatchEvent(new Event("change"));
+    await new Promise((r) => setTimeout(r, 40));
+    root = await mount();
+    click(root, "Dashboard cards");
+    await new Promise((r) => setTimeout(r, 40));
+    expect(picked(root)).toBe("Tablet");
   });
 });
