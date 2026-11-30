@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+- **The dashboard picker starts where you already are:** it remembers the dashboard and view you used last, and before that uses the dashboard you set as your own default in Home Assistant, instead of always starting on the Overview.
+
 ## 0.3.0
 
 - **Holiday look:** each holiday has a preset colour, brightness and effect names (Christmas red, Halloween orange, and so on), editable per holiday. A device set to "Holiday look", now the default for a new device, gets the look that suits that holiday and that light: a matching effect if the light offers one, otherwise the colour; plain on/off lights are just turned on. Anything set on the device itself wins.
