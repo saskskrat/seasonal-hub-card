@@ -1,3 +1,4 @@
+import { applyLooks } from "../../src/looks";
 import {
   buildDevicePlan,
   buildMusicPlan,
@@ -86,8 +87,10 @@ export class Engine {
     private readonly clock: () => Date = () => new Date(),
   ) {}
 
+  /** The holiday as it will run now: "Holiday look" devices resolved against what each light can do. */
   private holiday(id: string): HolidayCfg | undefined {
-    return this.store.effective().holidays.find((h) => h.id === id);
+    const h = this.store.effective().holidays.find((x) => x.id === id);
+    return h ? applyLooks(h, (entity) => this.hass.states[entity]?.attributes) : undefined;
   }
 
   /** One action at a time per holiday. */

@@ -36,7 +36,24 @@ export class FakeHass implements Hass {
     return {};
   }
 
-  async callWS<T = unknown>(): Promise<T> {
+  /** Saved dashboards by url_path ("" is the default dashboard). Only storage-mode ones are listed. */
+  lovelace: Record<string, unknown> = {};
+  lovelaceSaves = 0;
+
+  async callWS<T = unknown>(msg: Record<string, unknown> = {}): Promise<T> {
+    const key = typeof msg.url_path === "string" ? msg.url_path : "";
+    if (msg.type === "lovelace/dashboards/list") {
+      return Object.keys(this.lovelace).filter((k) => k !== "").map((k) => ({ url_path: k, title: k.toUpperCase(), mode: "storage" })) as unknown as T;
+    }
+    if (msg.type === "lovelace/config") {
+      if (!(key in this.lovelace)) throw new Error("config_not_found");
+      return JSON.parse(JSON.stringify(this.lovelace[key])) as T;
+    }
+    if (msg.type === "lovelace/config/save") {
+      this.lovelaceSaves++;
+      this.lovelace[key] = JSON.parse(JSON.stringify(msg.config));
+      return undefined as T;
+    }
     return [] as unknown as T;
   }
 }

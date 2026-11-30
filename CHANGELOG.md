@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+- **Holiday look:** each holiday has a preset colour, brightness and effect names (Christmas red, Halloween orange, and so on), editable per holiday. A device set to "Holiday look", now the default for a new device, gets the look that suits that holiday and that light: a matching effect if the light offers one, otherwise the colour; plain on/off lights are just turned on. Anything set on the device itself wins.
+- **Discovery:** the panel reads each light's colour modes and effect list from Home Assistant, offers only effects the light really has, shows which lights match the holiday, and suggests scenes named for it. No extra add-on is needed.
+- **Add to a dashboard:** a button on the Dashboard cards tab adds the launcher or a holiday card to the dashboard and view you choose. It saves the old dashboard first, refuses duplicates and panel views, and Undo restores it unless the dashboard changed since.
+
 ## 0.2.0 (unreleased)
 
 - **Seasonal Hub app** (`app/`): a Home Assistant app with an admin-only sidebar panel (ingress), a TypeScript/Bun backend that activates and reverts holidays by the calendar, snapshots kept on disk so a restart cannot lose the way back, and published `sensor.seasonal_hub` plus one in-season binary sensor per holiday.

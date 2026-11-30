@@ -5,6 +5,7 @@ import type {
   DeviceCfg,
   HolidayCfg,
   LauncherAction,
+  LookCfg,
   PlaylistCfg,
   RevertCfg,
   SpeakerCfg,
@@ -94,7 +95,19 @@ function num(v: unknown, min: number, max: number): number | undefined {
   return Math.min(max, Math.max(min, v));
 }
 
-const BEHAVIORS: readonly Behavior[] = ["on", "off", "none", "scene"];
+const BEHAVIORS: readonly Behavior[] = ["on", "off", "none", "scene", "look"];
+
+function normLook(raw: unknown): LookCfg | undefined {
+  if (!isRecord(raw)) return undefined;
+  const l: LookCfg = {};
+  if (typeof raw.color === "string" && /^#[0-9a-fA-F]{6}$/.test(raw.color)) l.color = raw.color.toLowerCase();
+  const br = num(raw.brightness, 1, 100);
+  if (br !== undefined) l.brightness = Math.round(br);
+  const ef = str(raw.effect, LIMITS.maxEffect);
+  if (ef) l.effect = ef;
+  if (raw.no_effect === true) l.no_effect = true;
+  return Object.keys(l).length ? l : undefined;
+}
 
 export function normDevice(raw: unknown, warn: (m: string) => void): DeviceCfg | null {
   if (!isRecord(raw)) return null;
@@ -236,6 +249,8 @@ function normHoliday(raw: unknown, warn: (m: string) => void): HolidayCfg | null
   if (raw.imported === true) h.imported = true;
   const pl = normPlaylist(raw.playlist, w);
   if (pl) h.playlist = pl;
+  const look = normLook(raw.look);
+  if (look) h.look = look;
   return h;
 }
 

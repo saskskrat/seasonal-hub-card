@@ -23,6 +23,7 @@ function setup() {
     engine: new Engine(hass, store),
     hass,
     webDir,
+    dataDir: tmpDir(),
     now: () => new Date("2026-12-10T12:00:00"),
     onConfigSaved: async () => {
       saved++;

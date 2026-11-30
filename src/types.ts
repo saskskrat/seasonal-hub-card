@@ -14,7 +14,18 @@ export interface Hass {
   callWS<T = unknown>(msg: Record<string, unknown>): Promise<T>;
 }
 
-export type Behavior = "on" | "off" | "none" | "scene";
+/** "look" = use the holiday's own look (colour, brightness, matched effect); the app resolves it per light. */
+export type Behavior = "on" | "off" | "none" | "scene" | "look";
+
+/** A holiday's preset look. Anything left out falls back to the built-in look for that holiday. */
+export interface LookCfg {
+  color?: string; // #rrggbb
+  brightness?: number; // 1..100
+  /** An effect name to use on lights that offer it. Blank: pick one that matches the holiday. */
+  effect?: string;
+  /** Never use an effect, even when a matching one exists. */
+  no_effect?: boolean;
+}
 
 export interface DeviceCfg {
   entity: string;
@@ -56,6 +67,7 @@ export interface HolidayCfg {
   builtin: boolean;
   enabled: boolean;
   window: WindowSpec;
+  look?: LookCfg;
   devices: DeviceCfg[];
   speakers: SpeakerCfg[];
   playlist?: PlaylistCfg;

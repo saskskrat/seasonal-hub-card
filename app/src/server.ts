@@ -1,8 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ENTITY_DOMAINS } from "../../src/config";
+import { lightCaps, type LightCaps } from "../../src/looks";
 import { listMaEntries, listPlaylists } from "../../src/music";
 import type { Hass } from "../../src/types";
+import { holidayCard, launcherCard } from "../web/cards";
+import { addCard, listDashboards, listViews, undoAdd } from "./dashboards";
 import type { Engine } from "./engine";
 import { publicView } from "./publish";
 import type { Store } from "./store";
@@ -16,6 +19,8 @@ export interface Deps {
   engine: Engine;
   hass: Hass & { connected: boolean; timeZone: string };
   webDir: string;
+  /** The app's own data folder (dashboard backups live there). */
+  dataDir: string;
   now: () => Date;
   /** Peers allowed besides the ingress gateway (tests and local development only). */
   extraPeers?: readonly string[];
@@ -98,11 +103,30 @@ export function makeHandler(d: Deps): (req: Request, peer: string | null) => Pro
         await d.onConfigSaved();
         return json(200, saved);
       }
+      if (method === "GET" && path === "/api/dashboards") {
+        return json(200, { dashboards: await listDashboards(d.hass) });
+      }
+      if (method === "GET" && path === "/api/dashboards/views") {
+        return json(200, { views: await listViews(d.hass, url.searchParams.get("path")) });
+      }
+      if (method === "POST" && path === "/api/dashboards/add") {
+        const b = (await readBody(req)) as { path?: unknown; view?: unknown; card?: unknown };
+        const kind = typeof b.card === "string" ? b.card : "";
+        const card = kind === "launcher" ? launcherCard() : d.store.effective().holidays.some((h) => h.id === kind) ? holidayCard(kind) : null;
+        if (!card) return fail(404, "unknown card");
+        return json(200, await addCard(d.hass, d.dataDir, { path: b.path, view: b.view, card }));
+      }
+      if (method === "POST" && path === "/api/dashboards/undo") {
+        const b = (await readBody(req)) as { backup?: unknown };
+        return json(200, { message: await undoAdd(d.hass, d.dataDir, b.backup) });
+      }
       if (method === "GET" && path === "/api/entities") {
-        const out: Array<{ entity_id: string; name: string }> = [];
+        const out: Array<{ entity_id: string; name: string; caps?: LightCaps }> = [];
         for (const [id, s] of Object.entries(d.hass.states)) {
           const dom = id.split(".")[0] ?? "";
-          if (ENTITY_DOMAINS.includes(dom)) out.push({ entity_id: id, name: friendly(id, s.attributes) });
+          if (!ENTITY_DOMAINS.includes(dom)) continue;
+          // For lights, what each can do (colour, dimming, effects) so the panel can offer real choices.
+          out.push(dom === "light" ? { entity_id: id, name: friendly(id, s.attributes), caps: lightCaps(s.attributes) } : { entity_id: id, name: friendly(id, s.attributes) });
         }
         out.sort((a, b) => a.entity_id.localeCompare(b.entity_id));
         return json(200, { entities: out });
