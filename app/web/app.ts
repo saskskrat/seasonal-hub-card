@@ -1,4 +1,5 @@
 import type { Behavior, CardConfig, DeviceCfg, HolidayCfg, PlaylistCfg, RevertCfg, SpeakerCfg } from "../../src/types";
+import { builtinLookFor, holidayLook, pickEffect, resolveDevice, suggestScenes, type LightCaps } from "../../src/looks";
 import { emptySettings, inherits, type Inherit, type Section, type Settings } from "../src/layers";
 import { allSnippets } from "./cards";
 
@@ -17,7 +18,9 @@ interface PublicHoliday {
 }
 interface RunLine { label: string; ok: boolean; warn?: boolean; message: string }
 interface RunResult { summary: string; ok: boolean; results: RunLine[] }
-interface Ent { entity_id: string; name: string }
+interface Ent { entity_id: string; name: string; caps?: LightCaps }
+interface DashInfo { url_path: string | null; title: string }
+interface ViewInfo { index: number; title: string; type: string }
 interface ConfigReply { config: CardConfig; defaults: Settings; inherit: Inherit; warnings: string[] }
 
 type Child = Node | string | null | undefined | false;
@@ -68,6 +71,7 @@ const S = {
   maEntries: [] as Array<{ entry_id: string; title: string }>,
   playlists: [] as Array<{ name: string; uri: string }>,
   search: "",
+  dash: { list: null as DashInfo[] | null, views: [] as ViewInfo[], path: null as string | null, view: -1, busy: false, undo: null as string | null, note: null as { text: string; bad: boolean } | null },
 };
 
 const root = document.getElementById("root") as HTMLElement;
@@ -129,20 +133,21 @@ const PICKABLE: Record<string, string[]> = {
  * A searchable entity picker. The browser's own datalist dropdown is unreliable inside Home
  * Assistant's panel frame, so this draws its own list: type to filter by name or id, click to choose.
  */
-function entInput(value: string, kind: string, onSet: (v: string) => void, placeholder = "Search or type an entity"): HTMLElement {
-  const domains = PICKABLE[kind] ?? [];
+interface Opt { value: string; label: string; hint?: string }
+
+function picker(value: string, options: () => Opt[], onSet: (v: string) => void, placeholder: string): HTMLElement {
   const input = h("input", { type: "text", value, placeholder, autocomplete: "off", role: "combobox", "aria-autocomplete": "list" });
   const menu = h("div", { class: "menu", role: "listbox", hidden: true });
   const open = (): void => {
     const q = input.value.trim().toLowerCase();
-    const hits = listFor(domains).filter((e) => !q || e.entity_id.includes(q) || e.name.toLowerCase().includes(q)).slice(0, 60);
+    const hits = options().filter((o) => !q || o.value.toLowerCase().includes(q) || o.label.toLowerCase().includes(q)).slice(0, 60);
     menu.replaceChildren(...(hits.length
-      ? hits.map((e) => h("div", {
+      ? hits.map((o) => h("div", {
           class: "opt", role: "option",
           // mousedown, not click: it fires before the input loses focus, so the pick is not lost.
-          onmousedown: (ev: Event) => { ev.preventDefault(); input.value = e.entity_id; menu.hidden = true; onSet(e.entity_id); },
-        }, h("span", {}, e.name), h("small", {}, e.entity_id)))
-      : [h("div", { class: "opt none" }, "No match. You can still type an entity id.")]));
+          onmousedown: (ev: Event) => { ev.preventDefault(); input.value = o.value; menu.hidden = true; onSet(o.value); },
+        }, h("span", {}, o.label), o.hint ? h("small", {}, o.hint) : null))
+      : [h("div", { class: "opt none" }, "No match. You can still type a value.")]));
     menu.hidden = false;
   };
   input.addEventListener("focus", open);
@@ -150,6 +155,18 @@ function entInput(value: string, kind: string, onSet: (v: string) => void, place
   input.addEventListener("blur", () => { menu.hidden = true; });
   input.addEventListener("change", () => onSet(input.value.trim()));
   return h("div", { class: "picker grow" }, input, menu);
+}
+
+function entInput(value: string, kind: string, onSet: (v: string) => void, placeholder = "Search or type an entity"): HTMLElement {
+  const domains = PICKABLE[kind] ?? [];
+  return picker(value, () => listFor(domains).map((e) => ({ value: e.entity_id, label: e.name, hint: e.entity_id })), onSet, placeholder);
+}
+
+const capsOf = (entity: string): LightCaps | undefined => S.ents.find((e) => e.entity_id === entity)?.caps;
+
+/** Every effect any of your lights offers, for choosing one for a whole holiday. */
+function allEffects(): string[] {
+  return [...new Set(S.ents.flatMap((e) => e.caps?.effects ?? []))].sort((a, b) => a.localeCompare(b));
 }
 
 /** What a settings block edits: a holiday and the main settings have the same shape for these fields. */
@@ -167,33 +184,120 @@ function clone<T>(v: T): T {
 
 /* ---------- Section editors (shared by Main settings and each holiday) ---------- */
 
+const BEHAVIOR_CHOICES = [
+  ["look", "Holiday look (recommended)"],
+  ["on", "Turn on"],
+  ["off", "Turn off"],
+  ["scene", "Activate scene"],
+  ["none", "No change"],
+] as const;
+
+/** A holiday editor passes itself (it has an id); the Main settings do not, so no single holiday applies. */
+const holidayOf = (t: Holder): HolidayCfg | null => ("id" in t ? (t as unknown as HolidayCfg) : null);
+
+/** What a device will do, in words, for this holiday. */
+function describeDevice(hol: HolidayCfg | null, d: DeviceCfg): string {
+  if (d.behavior !== "look") return d.behavior === "on" ? "turn on" : d.behavior === "off" ? "turn off" : d.behavior === "scene" ? `scene ${d.scene ?? "(none)"}` : "no change";
+  if (!hol) return "uses each holiday's own look";
+  const r = resolveDevice(hol, d, capsOf(d.entity));
+  const parts = [r.effect ? `effect "${r.effect}"` : null, r.color ? `colour ${r.color}` : null, r.brightness !== undefined ? `${r.brightness}% brightness` : null].filter(Boolean);
+  return parts.length ? `${parts.join(", ")}` : "turned on";
+}
+
+function lightControls(d: DeviceCfg): HTMLElement {
+  const caps = capsOf(d.entity);
+  return h("div", { class: "row" },
+    h("label", {}, "Look"),
+    h("input", { type: "color", value: d.color ?? "#ffffff", oninput: (e: Event) => { d.color = (e.target as HTMLInputElement).value; S.dirty = true; } }),
+    h("input", { type: "range", min: "1", max: "100", value: String(d.brightness ?? 100), oninput: (e: Event) => { d.brightness = Number((e.target as HTMLInputElement).value); S.dirty = true; } }),
+    h("span", { class: "sub" }, "colour and brightness"),
+    picker(d.effect ?? "", () => (caps?.effects ?? []).map((x) => ({ value: x, label: x })),
+      (v) => { if (v) d.effect = v; else delete d.effect; touch(); }, caps?.effects.length ? "Choose an effect" : "Effect (optional)"),
+  );
+}
+
 function deviceRow(t: Holder, d: DeviceCfg, i: number): HTMLElement {
   const isLight = d.entity.startsWith("light.");
+  const caps = isLight ? capsOf(d.entity) : undefined;
+  const hol = holidayOf(t);
+  const custom = d.color !== undefined || d.brightness !== undefined || d.effect !== undefined;
   return h("div", { class: "list-item" },
     h("div", { class: "row" },
       entInput(d.entity, "dl-device", (v) => { d.entity = v; touch(); }),
       h("select", { onchange: (e: Event) => { d.behavior = (e.target as HTMLSelectElement).value as Behavior; touch(); } },
-        ...([["on", "Turn on"], ["off", "Turn off"], ["scene", "Activate scene"], ["none", "No change"]] as const).map(([v, text]) => h("option", { value: v, selected: d.behavior === v }, text))),
+        ...BEHAVIOR_CHOICES.map(([v, text]) => h("option", { value: v, selected: d.behavior === v }, text))),
       h("button", { class: "btn danger", title: "Remove", onclick: () => { t.devices.splice(i, 1); touch(); } }, "Remove"),
     ),
+    caps ? h("div", { class: "sub" }, `${caps.colour ? "Colour" : caps.dimmable ? "Dimmable" : "On/off only"} light, ${caps.effects.length ? `${caps.effects.length} effects available` : "no effects offered"}.`) : null,
     d.behavior === "scene" ? h("div", { class: "row" }, h("label", {}, "Scene"), entInput(d.scene ?? "", "dl-scene", (v) => { d.scene = v; touch(); })) : null,
-    d.behavior === "on" && isLight
-      ? h("div", { class: "row" },
-          h("label", {}, "Look"),
-          h("input", { type: "color", value: d.color ?? "#ffffff", oninput: (e: Event) => { d.color = (e.target as HTMLInputElement).value; S.dirty = true; } }),
-          h("input", { type: "range", min: "1", max: "100", value: String(d.brightness ?? 100), oninput: (e: Event) => { d.brightness = Number((e.target as HTMLInputElement).value); S.dirty = true; } }),
-          h("span", { class: "sub" }, "colour and brightness"),
-          h("input", { type: "text", placeholder: "Effect (optional)", value: d.effect ?? "", onchange: (e: Event) => { const v = (e.target as HTMLInputElement).value.trim(); if (v) d.effect = v; else delete d.effect; touch(); } }),
-        )
+    d.behavior === "look" ? h("div", { class: "sub" }, `Will use: ${describeDevice(hol, d)}.`) : null,
+    d.behavior === "look" && isLight
+      ? h("div", { class: "row" }, h("label", { class: "switch" },
+          h("input", { type: "checkbox", checked: custom, onchange: (e: Event) => {
+            if (!(e.target as HTMLInputElement).checked) { delete d.color; delete d.brightness; delete d.effect; touch(); return; }
+            const r = resolveDevice(hol ?? { id: "", look: undefined }, d, caps);
+            d.color = r.color ?? holidayLook(hol ?? { id: "", look: undefined }).color;
+            d.brightness = r.brightness ?? 100;
+            if (r.effect) d.effect = r.effect;
+            touch();
+          } }),
+          "Set this light's look myself"))
       : null,
+    (d.behavior === "on" && isLight) || (d.behavior === "look" && isLight && custom) ? lightControls(d) : null,
   );
 }
 
 function devicesEditor(t: Holder): Node[] {
   return [
-    h("p", { class: "hint" }, "Before anything changes, the app remembers how each light and switch was, and puts it back when the season ends."),
+    h("p", { class: "hint" }, "Before anything changes, the app remembers how each light and switch was, and puts it back when the season ends. A device set to the holiday look gets that holiday's colour, brightness and a matching effect if the light has one."),
     ...t.devices.map((d, i) => deviceRow(t, d, i)),
-    h("div", { class: "row" }, h("button", { class: "btn", onclick: () => { t.devices.push({ entity: "", behavior: "on" }); touch(); } }, "+ Add a device")),
+    h("div", { class: "row" }, h("button", { class: "btn", onclick: () => { t.devices.push({ entity: "", behavior: "look" }); touch(); } }, "+ Add a device")),
+  ];
+}
+
+/* ---------- Holiday look ---------- */
+
+function lookEditor(hd: HolidayCfg): Node[] {
+  return lookRows(hd).filter((n): n is Node => n !== null);
+}
+
+function lookRows(hd: HolidayCfg): Array<Node | null> {
+  const look = holidayLook(hd);
+  const base = builtinLookFor(hd.id);
+  const setLook = (patch: Partial<NonNullable<HolidayCfg["look"]>>): void => { hd.look = { ...hd.look, ...patch }; touch(); };
+  const matches = S.ents
+    .filter((e) => e.caps && e.caps.effects.length)
+    .map((e) => ({ e, fx: look.noEffect ? undefined : pickEffect(look.effects, e.caps?.effects ?? []) }))
+    .filter((m) => m.fx);
+  const scenes = suggestScenes(hd, listFor(["scene"])).filter((s) => !(inherits(hd, S.inherit, "devices") ? S.defaults.devices : hd.devices).some((d) => d.entity === s.entity_id));
+  return [
+    h("h2", {}, "Holiday look"),
+    h("p", { class: "hint" }, "The preset used by every device set to “Holiday look”. Lights that offer a matching effect use it; the rest get this colour and brightness."),
+    h("div", { class: "row" },
+      h("label", {}, "Colour"),
+      h("input", { type: "color", value: look.color, oninput: (e: Event) => { hd.look = { ...hd.look, color: (e.target as HTMLInputElement).value }; S.dirty = true; } }),
+      h("input", { type: "range", min: "1", max: "100", value: String(look.brightness), oninput: (e: Event) => { hd.look = { ...hd.look, brightness: Number((e.target as HTMLInputElement).value) }; S.dirty = true; } }),
+      h("span", { class: "sub" }, "brightness"),
+      hd.look ? h("button", { class: "btn", onclick: () => { delete hd.look; touch(); } }, "Reset to the preset") : null,
+    ),
+    h("div", { class: "row" },
+      h("label", {}, "Effect"),
+      picker(hd.look?.effect ?? "", () => allEffects().map((x) => ({ value: x, label: x })),
+        (v) => { const l = { ...hd.look }; if (v) l.effect = v; else delete l.effect; if (Object.keys(l).length) hd.look = l; else delete hd.look; touch(); },
+        base.effects.length ? `Automatic: looks for ${base.effects.slice(0, 3).join(", ")}…` : "Automatic (none for this holiday)"),
+      h("label", { class: "switch" }, h("input", { type: "checkbox", checked: look.noEffect, onchange: (e: Event) => setLook({ no_effect: (e.target as HTMLInputElement).checked }) }), "Never use an effect"),
+    ),
+    matches.length
+      ? h("p", { class: "hint" }, `Found in your home: ${matches.slice(0, 6).map((m) => `${m.e.name} → ${m.fx}`).join("; ")}${matches.length > 6 ? `; and ${matches.length - 6} more` : ""}.`)
+      : h("p", { class: "hint" }, look.noEffect ? "Effects are off for this holiday." : "None of your lights offers an effect that matches this holiday, so they will use the colour above."),
+    scenes.length
+      ? h("div", { class: "row" }, h("label", {}, "Scenes found"),
+          ...scenes.slice(0, 6).map((s) => h("button", { class: "btn", title: s.entity_id, onclick: () => {
+            if (inherits(hd, S.inherit, "devices")) setInherit(hd, "devices", false);
+            hd.devices.push({ entity: s.entity_id, behavior: "on" });
+            touch();
+          } }, `+ ${s.name}`)))
+      : null,
   ];
 }
 
@@ -273,7 +377,7 @@ const SECTION_EDITORS: Record<Section, { title: string; editor: (t: Holder) => N
   devices: {
     title: "Lights and devices",
     editor: devicesEditor,
-    summary: (t) => (t.devices.length ? t.devices.map((d) => `${d.entity || "(empty)"} → ${d.behavior}`).join(", ") : "no devices yet"),
+    summary: (t) => (t.devices.length ? t.devices.map((d) => `${d.entity || "(empty)"} → ${d.behavior === "look" ? "holiday look" : d.behavior}`).join(", ") : "no devices yet"),
   },
   music: {
     title: "Music",
@@ -309,7 +413,7 @@ function mainTab(): Node {
   return h("div", {},
     h("p", { class: "hint" }, "Set things up once here. Every holiday uses these unless you open it and choose to customise a section."),
     ...(["devices", "music", "revert"] as Section[]).flatMap((s) => [h("h2", {}, SECTION_EDITORS[s].title), ...SECTION_EDITORS[s].editor(d)]),
-    h("p", { class: "hint" }, "Colours and effects set here apply to every holiday. To give one holiday its own look, open it and customise its devices."),
+    h("p", { class: "hint" }, "A device set to “Holiday look” gets each holiday's own colour, brightness and effect, so one list of devices dresses every season differently. Open a holiday to change its look."),
   );
 }
 
@@ -384,8 +488,13 @@ function sectionBlock(hd: HolidayCfg, s: Section): Node[] {
       h("button", { class: "btn", onclick: () => { S.tab = "main"; S.editing = null; render(); } }, "Edit main settings"),
     ),
   ];
-  if (uses) out.push(h("p", { class: "hint" }, `Main settings: ${info.summary(S.defaults)}.`));
-  else out.push(...info.editor(hd));
+  if (uses) {
+    out.push(h("p", { class: "hint" }, `Main settings: ${info.summary(S.defaults)}.`));
+    // What the shared devices will do for THIS holiday, since the look differs per holiday.
+    if (s === "devices" && S.defaults.devices.some((d) => d.behavior === "look")) {
+      out.push(h("ul", { class: "log" }, ...S.defaults.devices.filter((d) => d.behavior === "look").map((d) => h("li", {}, `${d.entity || "(empty)"}: ${describeDevice(hd, d)}`))));
+    }
+  } else out.push(...info.editor(hd));
   return out;
 }
 
@@ -416,6 +525,7 @@ function editor(hd: HolidayCfg): Node {
           h("input", { type: "number", min: "0", max: "30", value: String((w as { after: number }).after), onchange: (e: Event) => { (w as { after: number }).after = Number((e.target as HTMLInputElement).value); touch(); } }),
           h("span", { class: "sub" }, "after (the date itself moves each year)")),
 
+    ...lookEditor(hd),
     ...sectionBlock(hd, "devices"),
     ...sectionBlock(hd, "music"),
     ...sectionBlock(hd, "revert"),
@@ -435,19 +545,102 @@ function editor(hd: HolidayCfg): Node {
 
 /* ---------- Cards and Status tabs ---------- */
 
+/* ---------- Add a card to a dashboard ---------- */
+
+let dashLoading = false;
+
+async function loadDashboards(): Promise<void> {
+  if (dashLoading) return;
+  dashLoading = true;
+  try {
+    S.dash.list = (await api<{ dashboards?: DashInfo[] }>("dashboards")).dashboards ?? [];
+    await loadViews(S.dash.path);
+  } catch (e) {
+    S.dash.list = [];
+    S.dash.note = { text: e instanceof Error ? e.message : "Could not list dashboards", bad: true };
+    render();
+  }
+}
+
+async function loadViews(path: string | null): Promise<void> {
+  S.dash.path = path;
+  S.dash.views = [];
+  S.dash.view = -1;
+  try {
+    S.dash.views = (await api<{ views?: ViewInfo[] }>(`dashboards/views${path ? `?path=${encodeURIComponent(path)}` : ""}`)).views ?? [];
+    S.dash.view = S.dash.views.find((v) => v.type !== "panel")?.index ?? -1;
+    S.dash.note = null;
+  } catch (e) {
+    S.dash.note = { text: e instanceof Error ? e.message : "Could not read that dashboard", bad: true };
+  }
+  render();
+}
+
+async function addToDashboard(card: string, title: string): Promise<void> {
+  if (S.dash.view < 0 || S.dash.busy) return;
+  S.dash.busy = true;
+  try {
+    const r = await api<{ backup: string; message: string }>("dashboards/add", { method: "POST", body: { path: S.dash.path, view: S.dash.view, card } });
+    S.dash.undo = r.backup;
+    S.dash.note = { text: `${title}: ${r.message} Open the dashboard and refresh it to see the card.`, bad: false };
+  } catch (e) {
+    S.dash.note = { text: e instanceof Error ? e.message : "Could not add the card", bad: true };
+  }
+  S.dash.busy = false;
+  render();
+}
+
+async function undoDashboard(): Promise<void> {
+  if (!S.dash.undo || S.dash.busy) return;
+  S.dash.busy = true;
+  try {
+    const r = await api<{ message: string }>("dashboards/undo", { method: "POST", body: { backup: S.dash.undo } });
+    S.dash.undo = null;
+    S.dash.note = { text: r.message, bad: false };
+  } catch (e) {
+    S.dash.note = { text: e instanceof Error ? e.message : "Could not undo", bad: true };
+  }
+  S.dash.busy = false;
+  render();
+}
+
+function dashboardPicker(): Node {
+  if (S.dash.list === null) return h("p", { class: "hint" }, "Loading your dashboards…");
+  const usable = S.dash.views.filter((v) => v.type !== "panel");
+  return h("div", { class: "card", style: "margin-bottom:12px" },
+    h("strong", {}, "Add to a dashboard"),
+    h("div", { class: "sub" }, "Choose where, then press Add on a card below. I save the dashboard as it was first, and Undo puts it back."),
+    h("div", { class: "row" },
+      h("label", {}, "Dashboard"),
+      h("select", { onchange: (e: Event) => void loadViews((e.target as HTMLSelectElement).value || null) },
+        ...S.dash.list.map((d) => h("option", { value: d.url_path ?? "", selected: d.url_path === S.dash.path }, d.title))),
+      h("label", {}, "View"),
+      h("select", { onchange: (e: Event) => { S.dash.view = Number((e.target as HTMLSelectElement).value); render(); } },
+        ...(usable.length ? usable.map((v) => h("option", { value: String(v.index), selected: v.index === S.dash.view }, v.title)) : [h("option", { value: "-1" }, "No usable view")])),
+    ),
+    S.dash.note ? h("div", { class: `msg ${S.dash.note.bad ? "bad" : ""}`, role: "status" }, S.dash.note.text) : null,
+    S.dash.undo ? h("div", { class: "row" }, h("button", { class: "btn", onclick: () => void undoDashboard() }, "Undo the last add")) : null,
+    h("p", { class: "hint" }, "Only dashboards you edit in the Home Assistant interface can be changed. Dashboards written in YAML are not listed."),
+  );
+}
+
 function cardsTab(): Node {
+  if (S.dash.list === null) void loadDashboards();
   const snips = allSnippets((S.cfg?.holidays ?? []).map((x) => ({ id: x.id, name: x.name, emoji: x.emoji })));
   return h("div", {},
-    h("p", { class: "hint" }, "Add these to any dashboard: Edit dashboard → Add card → Manual, then paste. The card must be installed from the Marketplace first (it ships in this same repository)."),
+    h("p", { class: "hint" }, "Press Add to put a card on a dashboard, or copy the code: Edit dashboard → Add card → Manual, then paste. The card must be installed from the Marketplace first (it ships in this same repository)."),
+    dashboardPicker(),
     ...snips.map((s) => h("div", { class: "card", style: "margin-bottom:12px" },
       h("strong", {}, s.title),
       h("div", { class: "sub" }, s.note),
       h("pre", {}, s.yaml),
-      h("button", { class: "btn", onclick: async (e: Event) => {
-        const b = e.target as HTMLButtonElement;
-        try { await navigator.clipboard.writeText(s.yaml); b.textContent = "Copied"; } catch { b.textContent = "Select the text and copy it"; }
-        setTimeout(() => { b.textContent = "Copy"; }, 1500);
-      } }, "Copy"),
+      h("div", { class: "row" },
+        h("button", { class: "btn primary", disabled: S.dash.view < 0 || S.dash.busy, onclick: () => void addToDashboard(s.key, s.title) }, "Add to the dashboard above"),
+        h("button", { class: "btn", onclick: async (e: Event) => {
+          const b = e.target as HTMLButtonElement;
+          try { await navigator.clipboard.writeText(s.yaml); b.textContent = "Copied"; } catch { b.textContent = "Select the text and copy it"; }
+          setTimeout(() => { b.textContent = "Copy"; }, 1500);
+        } }, "Copy")),
     )),
   );
 }

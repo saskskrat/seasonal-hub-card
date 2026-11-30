@@ -208,7 +208,8 @@ export function buildDevicePlan(h: HolidayCfg, opts: { snapshot: boolean }): Pla
       } else skip("no scene chosen");
       continue;
     }
-    const on = d.behavior === "on";
+    // "look" is resolved by the app before planning; if it ever arrives unresolved, treat it as plain "on".
+    const on = d.behavior === "on" || d.behavior === "look";
     if (dom === "scene") {
       if (on) steps.push({ label: d.entity, entity: d.entity, domain: "scene", service: "turn_on", data: {}, target: { entity_id: d.entity } });
       else skip("scenes cannot be turned off");

@@ -86,6 +86,7 @@ const handler = makeHandler({
   engine,
   hass: ha,
   webDir,
+  dataDir,
   now,
   extraPeers,
   onConfigSaved: sync,

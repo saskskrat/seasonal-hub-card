@@ -1,4 +1,4 @@
-/** Ready-to-paste dashboard card snippets. The app never writes to a dashboard; it only hands these out. */
+/** Dashboard card snippets to copy, and the same cards as objects for the one-click "Add to a dashboard". */
 
 export const CARD_TYPE = "custom:seasonal-hub-app-card";
 
@@ -16,6 +16,20 @@ export interface Snippet {
 }
 
 const SAFE_ID = /^[a-z][a-z0-9_]{0,23}$/;
+
+/** The same cards as the snippets below, as objects, for the "Add to a dashboard" button. */
+export function launcherCard(): Record<string, unknown> {
+  return { type: CARD_TYPE, title: "Seasons" };
+}
+
+export function holidayCard(id: string): Record<string, unknown> | null {
+  if (!SAFE_ID.test(id)) return null;
+  return {
+    type: CARD_TYPE,
+    holiday: id,
+    visibility: [{ condition: "state", entity: `binary_sensor.seasonal_hub_${id}_in_season`, state: "on" }],
+  };
+}
 
 export function launcherSnippet(): Snippet {
   return {

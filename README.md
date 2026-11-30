@@ -17,7 +17,7 @@ This repository now holds two things that work together:
 | **Dashboard cards** | `custom:seasonal-hub-app-card`: one launcher card, or one card per holiday that **hides itself off season**. They hold no devices and call no device services; they only ask the app to run a holiday. | `src/appcard.ts` |
 | **Standalone card** | The original `custom:seasonal-hub-card`, configured in YAML, no app needed. Unchanged. | `src/card.ts` |
 
-**Install the app:** Settings → Apps → App store → ⋮ → Repositories → add this repository's URL → install **Seasonal Hub** → Start. It appears in the sidebar for admins (and under Settings → Apps → Seasonal Hub → *Open web UI*). Then install the cards from the Marketplace (category *Plugin*) and copy a snippet from the panel's **Dashboard cards** tab.
+**Install the app:** Settings → Apps → App store → ⋮ → Repositories → add this repository's URL → install **Seasonal Hub** → Start. It appears in the sidebar for admins (and under Settings → Apps → Seasonal Hub → *Open web UI*). Then install the cards from the Marketplace (category *Plugin*) and press Add on a card in the panel's **Dashboard cards** tab (or copy its code).
 
 **How the pieces talk:** the app publishes `sensor.seasonal_hub` and one `binary_sensor.seasonal_hub_<holiday>_in_season` per holiday (no device names in them). A card sends a `seasonal_hub_command` event with a holiday id and one of `activate`, `revert`, `music`. The app looks up what to do in the configuration the admin saved. The panel is reachable only through Home Assistant's ingress gateway, and the app opens no network port.
 
