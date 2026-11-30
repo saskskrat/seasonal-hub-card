@@ -84,7 +84,7 @@ describe("C11 dashboard snippets", () => {
   });
 });
 
-describe("A3 nothing writes to a dashboard or to HA's config", () => {
+describe("A3 dashboards are only written by the one audited, button-driven module", () => {
   const files: string[] = [];
   const walk = (dir: string): void => {
     for (const n of readdirSync(dir)) {
@@ -97,9 +97,17 @@ describe("A3 nothing writes to a dashboard or to HA's config", () => {
   walk(join(root, "src"));
   walk(app);
 
-  test("no lovelace, resource or config-file write calls anywhere in the sources", () => {
-    const bad = /lovelace\/(config|resources)\/(save|create|update|delete)|\.storage|dashboard\/(create|update|delete)/;
+  test("no resource, dashboard-creation or config-file write calls anywhere in the sources", () => {
+    const bad = /lovelace\/resources\/(save|create|update|delete)|\.storage|lovelace\/dashboards\/(create|update|delete)|dashboard\/(create|update|delete)/;
     const hits = files.filter((f) => bad.test(readFileSync(f, "utf8")));
     expect(hits).toEqual([]);
+  });
+
+  test("the only saving of a dashboard config is in app/src/dashboards.ts, called by exactly one place", () => {
+    const save = /lovelace\/config\/save/;
+    const hits = files.filter((f) => save.test(readFileSync(f, "utf8"))).map((f) => f.replace(/\\/g, "/").split("/").slice(-3).join("/"));
+    expect(hits).toEqual(["app/src/dashboards.ts"]);
+    const text = readFileSync(join(app, "src", "dashboards.ts"), "utf8");
+    expect(text.match(/await saveConfig\(hass/g)?.length).toBe(2); // add, and undo
   });
 });

@@ -10,7 +10,7 @@ Admins see **Seasonal Hub** in the sidebar. You can also use *Settings → Apps 
 
 Open the **Main settings** tab. Everything you set here applies to every holiday.
 
-1. **Lights and devices:** add a device and pick what it does (on with a colour and brightness, off, or a scene). Before anything changes, the app saves how each light and switch was.
+1. **Lights and devices:** add a device. The default, **Holiday look**, gives it that holiday's own colour, brightness and, if the light offers a matching effect, that effect. You can also choose on, off or a scene, or set one light's look yourself. Before anything changes, the app saves how each light and switch was.
 2. **Music:** press *Find instances*, search for a playlist, choose one, and add speakers with a volume.
 3. **When the season ends:** the default restores everything exactly as it was.
 4. **Save changes.**
@@ -19,6 +19,7 @@ Open the **Main settings** tab. Everything you set here applies to every holiday
 
 Open the **Holidays** tab and tap a holiday.
 
+- **Holiday look:** each holiday has a preset (Christmas is red, Halloween orange, and so on) that you can change. The panel reads your lights from Home Assistant and shows which effects each one offers, and which of them match the holiday. Lights without colour, or without effects, just get what they can do. It also lists scenes with the holiday's name and adds them with one click.
 - **Schedule:** leave the default dates, or change them. Easter and Thanksgiving move each year on their own.
 - **Devices, Music and When the season ends** each have a **Use the main settings** switch, on by default. Turn it off to give that holiday its own list, which starts as a copy of the main one. Turn it back on and the main settings apply again (your holiday-specific values are kept, just not used).
 - Use **Try it now** to run it on your real house. It stays on until you press **Revert now**.
@@ -27,7 +28,9 @@ From then on the app handles it. It checks the calendar every minute and also wh
 
 ## Put it on a dashboard
 
-Open the **Dashboard cards** tab, copy a snippet, and paste it into *Edit dashboard → Add card → Manual*. The card comes from the Marketplace (category *Plugin*) in this same repository. The app never edits your dashboards itself.
+Open the **Dashboard cards** tab, pick a dashboard and a view, and press **Add**. Or copy a snippet and paste it into *Edit dashboard → Add card → Manual*. The card comes from the Marketplace (category *Plugin*) in this same repository.
+
+The app changes a dashboard only when an admin presses Add. It saves the dashboard as it was first, never adds a card twice, and **Undo** puts it back unless someone has edited the dashboard since. Only dashboards edited in the Home Assistant interface can be changed, not YAML ones, and a view that shows a single card (a *panel* view) is skipped.
 
 - **Launcher card:** one card that expands to every enabled holiday.
 - **Holiday card:** one per holiday. It disappears when that season is over and comes back when the next one starts.

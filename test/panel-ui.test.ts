@@ -13,6 +13,7 @@ const hol = (id: string, name: string, over: Record<string, unknown> = {}) => ({
 });
 
 let cfg: Record<string, unknown>;
+let added: Array<{ path: string | null; view: number; card: string }> = [];
 
 function install(): void {
   (globalThis as unknown as { fetch: unknown }).fetch = async (url: string, init?: RequestInit): Promise<Response> => {
@@ -26,7 +27,11 @@ function install(): void {
       if (init?.method === "PUT") cfg = JSON.parse(String(init.body));
       return body({ config: cfg, defaults: cfg.defaults ?? { devices: [], speakers: [], music_on_activate: false, revert: { mode: "snapshot", stop_music: true } }, inherit: cfg.inherit ?? {}, warnings: [] });
     }
-    if (u.endsWith("api/entities")) return body({ entities: [{ entity_id: "light.tree", name: "Tree" }, { entity_id: "media_player.kitchen", name: "Kitchen" }] });
+    if (u.endsWith("api/dashboards")) return body({ dashboards: [{ url_path: null, title: "Overview" }] });
+    if (u.includes("api/dashboards/views")) return body({ views: [{ index: 0, title: "Home", type: "sections" }, { index: 1, title: "Kiosk", type: "panel" }] });
+    if (u.endsWith("api/dashboards/add")) { added.push(JSON.parse(String(init?.body))); return body({ backup: "2026-11-29T10-00-00-000Z-abcd", message: 'Added to "Home".' }); }
+    if (u.endsWith("api/dashboards/undo")) return body({ message: "Undone: the dashboard is back as it was." });
+    if (u.endsWith("api/entities")) return body({ entities: [{ entity_id: "light.tree", name: "Tree", caps: { colour: true, dimmable: true, effects: ["Aurora", "Christmas"] } }, { entity_id: "scene.christmas_tree", name: "Christmas Tree" }, { entity_id: "media_player.kitchen", name: "Kitchen" }] });
     return body({});
   };
 }
@@ -45,7 +50,12 @@ const click = (root: HTMLElement, text: string): void => {
   (el as HTMLButtonElement).click();
 };
 
+/** The "Use the main settings" switches, in page order: devices, music, revert. */
+const useMainBoxes = (root: HTMLElement): HTMLInputElement[] =>
+  ([...root.querySelectorAll('input[type="checkbox"]')] as HTMLInputElement[]).filter((b) => b.closest("label")?.textContent?.includes("Use the main settings"));
+
 beforeEach(() => {
+  added = [];
   cfg = {
     type: "custom:seasonal-hub-card",
     title: "Seasons",
@@ -116,7 +126,7 @@ describe("C15 main settings in the panel", () => {
     click(root, "Halloween");
     expect(root.textContent).toContain("Use the main settings");
     expect(root.textContent).toContain("Main settings: light.tree → on");
-    const boxes = [...root.querySelectorAll('input[type="checkbox"]')] as HTMLInputElement[];
+    const boxes = useMainBoxes(root);
     expect(boxes.filter((b) => b.checked).length).toBeGreaterThanOrEqual(3);
   });
 
@@ -124,7 +134,7 @@ describe("C15 main settings in the panel", () => {
     const root = await mount();
     click(root, "Holidays");
     click(root, "Christmas");
-    const devicesBox = [...root.querySelectorAll('input[type="checkbox"]')][1] as HTMLInputElement;
+    const devicesBox = useMainBoxes(root)[0] as HTMLInputElement;
     expect(devicesBox.checked).toBe(false);
     expect([...root.querySelectorAll("input")].map((i) => i.value)).toContain("light.tree");
   });
@@ -133,11 +143,76 @@ describe("C15 main settings in the panel", () => {
     const root = await mount();
     click(root, "Holidays");
     click(root, "Christmas");
-    const devicesBox = [...root.querySelectorAll('input[type="checkbox"]')][1] as HTMLInputElement;
+    const devicesBox = useMainBoxes(root)[0] as HTMLInputElement;
     devicesBox.checked = true;
     devicesBox.dispatchEvent(new Event("change"));
     click(root, "Save changes");
     await new Promise((r) => setTimeout(r, 20));
     expect((cfg.inherit as Record<string, { devices?: boolean }>).christmas?.devices).toBe(true);
+  });
+});
+
+describe("V1 holiday looks and discovery in the panel", () => {
+  test("a new device defaults to the holiday look and says what it will do", async () => {
+    const root = await mount();
+    click(root, "Holidays");
+    click(root, "Christmas");
+    click(root, "+ Add a device");
+    const box = [...root.querySelectorAll(".picker input")].find((i) => (i as HTMLInputElement).value === "" && (i as HTMLInputElement).placeholder.startsWith("Search or type")) as HTMLInputElement;
+    box.value = "light.tree";
+    box.dispatchEvent(new Event("change"));
+    expect(root.textContent).toContain("Will use:");
+    expect(root.textContent).toContain('effect "Christmas"');
+    expect(root.textContent).toContain("2 effects available");
+  });
+
+  test("the holiday shows its look and the effects found in the home", async () => {
+    const root = await mount();
+    click(root, "Holidays");
+    click(root, "Christmas");
+    expect(root.textContent).toContain("Holiday look");
+    expect(root.textContent).toContain("Found in your home: Tree → Christmas");
+  });
+
+  test("a scene named for the holiday is offered and added with one click", async () => {
+    const root = await mount();
+    click(root, "Holidays");
+    click(root, "Christmas");
+    click(root, "+ Christmas Tree");
+    expect([...root.querySelectorAll("input")].map((i) => i.value)).toContain("scene.christmas_tree");
+  });
+
+  test("the effect picker lists what the lights offer", async () => {
+    const root = await mount();
+    click(root, "Holidays");
+    click(root, "Christmas");
+    const box = [...root.querySelectorAll(".picker input")].find((i) => (i as HTMLInputElement).placeholder.startsWith("Automatic")) as HTMLInputElement;
+    box.dispatchEvent(new Event("focus"));
+    const opts = [...root.querySelectorAll(".picker .menu .opt")].map((o) => o.textContent ?? "");
+    expect(opts).toContain("Aurora");
+    expect(opts).toContain("Christmas");
+  });
+});
+
+describe("V3 add a card to a dashboard from the panel", () => {
+  test("pressing Add sends the chosen dashboard, view and card, then offers Undo", async () => {
+    const root = await mount();
+    click(root, "Dashboard cards");
+    await new Promise((r) => setTimeout(r, 30));
+    expect(root.textContent).toContain("Add to a dashboard");
+    click(root, "Add to the dashboard above");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(added).toEqual([{ path: null, view: 0, card: "launcher" }]);
+    expect(root.textContent).toContain('Added to "Home".');
+    click(root, "Undo the last add");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(root.textContent).toContain("the dashboard is back as it was");
+  });
+
+  test("a panel view is never offered as a place to add", async () => {
+    const root = await mount();
+    click(root, "Dashboard cards");
+    await new Promise((r) => setTimeout(r, 30));
+    expect([...root.querySelectorAll("option")].map((o) => o.textContent)).not.toContain("Kiosk");
   });
 });
