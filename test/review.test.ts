@@ -790,10 +790,15 @@ describe("(q) README and repo hygiene", () => {
     const everything = git(["log", "--no-merges", fmt]);
     if (everything === null) return; // exported without .git
     const ids = new Set(everything.split("\0").filter((c) => c.trim()).map((c) => c.trim().split("|").slice(0, 4).join("|")));
-    expect([...ids]).toEqual(["Seasonal Hub Card|noreply@users.noreply.github.com|Seasonal Hub Card|noreply@users.noreply.github.com"]);
+    // Allowed: the generic identity, and the commit GitHub itself writes for a web "Squash and merge" when the
+    // owner keeps their email private (GitHub's own no-reply address, never a personal one).
+    const generic = "Seasonal Hub Card|noreply@users.noreply.github.com|Seasonal Hub Card|noreply@users.noreply.github.com";
+    const webMerge = /^[^|]+\|\d+\+[A-Za-z0-9-]+@users\.noreply\.github\.com\|GitHub\|noreply@github\.com$/;
+    for (const id of ids) expect(id === generic || webMerge.test(id)).toBe(true);
     // The first three commits predate this check and carry a session link in their messages (the README says to
     // publish a clean single-commit export instead). Every commit after a9e87f1 must be clean.
-    const newer = git(["log", "--no-merges", fmt, "a9e87f1..HEAD"]) ?? everything;
+    // Messages only: the GitHub web-merge author name is the account handle, which is public in the repo URL anyway.
+    const newer = git(["log", "--no-merges", "--format=%B%x00", "a9e87f1..HEAD"]) ?? git(["log", "--no-merges", "--format=%B%x00"]) ?? "";
     const lower = newer.toLowerCase();
     for (const b of banned) expect(lower.includes(b)).toBe(false);
   });
