@@ -1,4 +1,5 @@
 import { describeWindow, isInSeason } from "../../src/holidays";
+import { activeAmbience } from "./ambience";
 import type { Store } from "./store";
 
 export const HUB_SENSOR = "sensor.seasonal_hub";
@@ -52,6 +53,7 @@ export async function publish(setter: Setter, store: Store, now: Date): Promise<
     friendly_name: "Seasonal Hub",
     icon: "mdi:calendar-star",
     holidays: view,
+    ambience: activeAmbience(store.ambience, store.effective().holidays, now),
     updated: now.toISOString(),
   });
   for (const v of view) {

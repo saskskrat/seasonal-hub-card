@@ -26,7 +26,9 @@ interface Particle {
 }
 
 interface EffectDef {
-  duration: number; // ms of spawning
+  duration: number; // ms of spawning (Infinity for an ambient effect)
+  /** Ambient effects run until switched off and come back after a one-off egg has played. */
+  ambient?: boolean;
   /** called each step to spawn; returns particles to add */
   spawn(t: SpawnState, w: number, h: number): Particle[];
 }
@@ -188,6 +190,25 @@ const EFFECTS: Record<string, EffectDef> = {
       return out;
     },
   },
+  // Always-on weather for the season. Gentle on purpose: a few flakes a second, so it never covers the dashboard.
+  "snow-ambient": {
+    duration: Infinity,
+    ambient: true,
+    spawn(s, w) {
+      const out: Particle[] = [];
+      for (let i = 0, n = rate(s, "snow", s.snowy ? 12 : 6); i < n; i++) out.push(faller(s, w, ["❄", "❅", "❆"], [10, 20], [30, 75]));
+      return out;
+    },
+  },
+  "leaves-ambient": {
+    duration: Infinity,
+    ambient: true,
+    spawn(s, w) {
+      const out: Particle[] = [];
+      for (let i = 0, n = rate(s, "leaf", 3); i < n; i++) out.push(faller(s, w, ["🍂", "🍁", "🍃"], [16, 28], [40, 90]));
+      return out;
+    },
+  },
   confetti: {
     duration: 8000,
     spawn(s, w) {
@@ -279,9 +300,54 @@ export class OverlayEngine {
   }
 
   stop(): void {
+    this.ambientId = null;
     this.stopEffect();
     this.particles = [];
     this.clear();
+  }
+
+  private ambientId: string | null = null;
+  private ambientOpts: OverlayOptions = {};
+
+  /** The id of the ambient effect that is switched on, or null. */
+  get ambient(): string | null {
+    return this.ambientId;
+  }
+
+  /**
+   * Keeps a gentle seasonal effect running (snow, falling leaves) until it is switched off with
+   * null. Safe to call again and again with the same id, as every card on the page does. A
+   * one-off egg still plays over it and the ambient effect carries on afterwards.
+   */
+  setAmbient(id: string | null, opts: OverlayOptions = {}): PlayResult {
+    if (id !== null && !EFFECTS[id]?.ambient) return "unknown-effect";
+    this.ambientOpts = opts;
+    if (id === this.ambientId) {
+      if (this.effect?.ambient) this.state.snowy = opts.snowy === true;
+      return id === null || this.effect || OverlayEngine.reducedMotion() ? "started" : this.startAmbient();
+    }
+    this.ambientId = id;
+    if (id === null) {
+      // Let the flakes already in the air finish falling, but spawn no more.
+      if (this.effect?.ambient) this.effect = null;
+      return "started";
+    }
+    if (OverlayEngine.reducedMotion()) return "reduced-motion";
+    if (this.effect && !this.effect.ambient) return "started"; // an egg is playing; ambient resumes after it
+    return this.startAmbient();
+  }
+
+  private startAmbient(): PlayResult {
+    const eff = this.ambientId ? EFFECTS[this.ambientId] : undefined;
+    if (!eff || OverlayEngine.reducedMotion()) return "reduced-motion";
+    this.effect = eff;
+    this.opts = this.ambientOpts;
+    this.state = { elapsed: 0, dt: 0, snowy: this.ambientOpts.snowy === true, rand: this.rand, acc: {} };
+    this.ensureCanvas();
+    this.attach();
+    this.last = 0;
+    this.schedule();
+    return "started";
   }
 
   private stopEffect(): void {
@@ -366,6 +432,8 @@ export class OverlayEngine {
       this.state.elapsed += dt;
       if (this.state.elapsed >= eff.duration) {
         this.effect = null;
+        // A one-off egg is over: the season's ambient effect carries on.
+        if (this.ambientId && !eff.ambient) this.startAmbient();
       } else {
         for (const p of eff.spawn(this.state, w, h)) {
           if (this.particles.length >= MAX_PARTICLES) break;
@@ -440,6 +508,7 @@ export class OverlayEngine {
   }
 
   destroy(): void {
+    this.ambientId = null;
     this.stopEffect();
     this.particles = [];
     this.detach();

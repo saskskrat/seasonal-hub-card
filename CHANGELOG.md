@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0
+
+- **Ambience:** falling snow while Christmas is in season and falling leaves through September to November, on any dashboard that shows a Seasonal Hub app card. Gentle by design (a few flakes a second, capped, paused when the tab is hidden, off for reduced motion). Two switches in Main settings; a card can opt out with `ambience: false`. The existing easter egg buttons still work and the ambient effect carries on after them.
+
 ## 0.3.1
 
 - **The dashboard picker starts where you already are:** it remembers the dashboard and view you used last, and before that uses the dashboard you set as your own default in Home Assistant, instead of always starting on the Overview.

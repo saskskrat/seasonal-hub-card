@@ -96,7 +96,7 @@ export function makeHandler(d: Deps): (req: Request, peer: string | null) => Pro
         });
       }
       if (method === "GET" && path === "/api/config") {
-        return json(200, { config: d.store.config, defaults: d.store.defaults, inherit: d.store.inherit, warnings: d.store.warnings });
+        return json(200, { config: d.store.config, defaults: d.store.defaults, inherit: d.store.inherit, ambience: d.store.ambience, warnings: d.store.warnings });
       }
       if (method === "PUT" && path === "/api/config") {
         const saved = d.store.saveConfig(await readBody(req));
