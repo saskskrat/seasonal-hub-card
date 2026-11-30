@@ -118,18 +118,38 @@ function listFor(domains: string[]): Ent[] {
   return S.ents.filter((e) => domains.includes(e.entity_id.split(".")[0] ?? ""));
 }
 
-function datalists(): Node[] {
-  const sets: Array<[string, string[]]> = [
-    ["dl-device", ["light", "switch", "input_boolean", "scene", "script", "input_button"]],
-    ["dl-media", ["media_player"]],
-    ["dl-scene", ["scene"]],
-    ["dl-script", ["script"]],
-  ];
-  return sets.map(([id, doms]) => h("datalist", { id }, ...listFor(doms).map((e) => h("option", { value: e.entity_id }, e.name))));
-}
+const PICKABLE: Record<string, string[]> = {
+  "dl-device": ["light", "switch", "input_boolean", "scene", "script", "input_button"],
+  "dl-media": ["media_player"],
+  "dl-scene": ["scene"],
+  "dl-script": ["script"],
+};
 
-function entInput(value: string, list: string, onSet: (v: string) => void, placeholder = "Pick or type an entity"): HTMLInputElement {
-  return h("input", { type: "text", class: "grow", value, list, placeholder, onchange: (ev: Event) => onSet((ev.target as HTMLInputElement).value.trim()) });
+/**
+ * A searchable entity picker. The browser's own datalist dropdown is unreliable inside Home
+ * Assistant's panel frame, so this draws its own list: type to filter by name or id, click to choose.
+ */
+function entInput(value: string, kind: string, onSet: (v: string) => void, placeholder = "Search or type an entity"): HTMLElement {
+  const domains = PICKABLE[kind] ?? [];
+  const input = h("input", { type: "text", value, placeholder, autocomplete: "off", role: "combobox", "aria-autocomplete": "list" });
+  const menu = h("div", { class: "menu", role: "listbox", hidden: true });
+  const open = (): void => {
+    const q = input.value.trim().toLowerCase();
+    const hits = listFor(domains).filter((e) => !q || e.entity_id.includes(q) || e.name.toLowerCase().includes(q)).slice(0, 60);
+    menu.replaceChildren(...(hits.length
+      ? hits.map((e) => h("div", {
+          class: "opt", role: "option",
+          // mousedown, not click: it fires before the input loses focus, so the pick is not lost.
+          onmousedown: (ev: Event) => { ev.preventDefault(); input.value = e.entity_id; menu.hidden = true; onSet(e.entity_id); },
+        }, h("span", {}, e.name), h("small", {}, e.entity_id)))
+      : [h("div", { class: "opt none" }, "No match. You can still type an entity id.")]));
+    menu.hidden = false;
+  };
+  input.addEventListener("focus", open);
+  input.addEventListener("input", open);
+  input.addEventListener("blur", () => { menu.hidden = true; });
+  input.addEventListener("change", () => onSet(input.value.trim()));
+  return h("div", { class: "picker grow" }, input, menu);
 }
 
 /** What a settings block edits: a holiday and the main settings have the same shape for these fields. */
@@ -461,7 +481,6 @@ function render(): void {
     S.notice ? h("div", { class: `msg ${S.notice.kind}`, role: "status" }, S.notice.text) : null,
     S.warnings.length ? h("div", { class: "msg warn" }, `Some stored values were dropped as invalid: ${S.warnings.slice(0, 3).join("; ")}`) : null,
     body,
-    ...datalists(),
     S.dirty ? h("div", { class: "sticky" },
       h("button", { class: "btn primary", onclick: () => void save() }, "Save changes"),
       h("button", { class: "btn", onclick: async () => { await loadAll(); S.notice = null; render(); } }, "Discard"),

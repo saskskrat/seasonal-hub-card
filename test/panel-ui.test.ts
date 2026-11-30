@@ -79,13 +79,14 @@ describe("C16 every holiday opens in the editor", () => {
     expect(inputs).toContain("media_player.kitchen");
   });
 
-  test("the entity boxes are wired to the entity lists", async () => {
+  test("the device picker lists lights and switches, not speakers", async () => {
     const root = await mount();
-    click(root, "Holidays");
-    click(root, "Christmas");
-    const box = [...root.querySelectorAll("input")].find((i) => i.value === "light.tree") as HTMLInputElement;
-    expect(box.getAttribute("list")).toBe("dl-device");
-    expect(root.querySelector("datalist#dl-device option")?.getAttribute("value")).toBe("light.tree");
+    click(root, "+ Add a device");
+    const box = root.querySelector(".picker input") as HTMLInputElement;
+    box.dispatchEvent(new Event("focus"));
+    const opts = [...root.querySelectorAll(".picker .menu .opt")].map((o) => o.textContent ?? "");
+    expect(opts.some((t) => t.includes("light.tree"))).toBe(true);
+    expect(opts.some((t) => t.includes("media_player.kitchen"))).toBe(false);
   });
 });
 
@@ -99,9 +100,10 @@ describe("C15 main settings in the panel", () => {
   test("a device added under Main settings is sent with Save as defaults", async () => {
     const root = await mount();
     click(root, "+ Add a device");
-    const box = [...root.querySelectorAll("input")].find((i) => i.getAttribute("list") === "dl-device") as HTMLInputElement;
-    box.value = "light.tree";
-    box.dispatchEvent(new Event("change"));
+    const box = root.querySelector(".picker input") as HTMLInputElement;
+    box.dispatchEvent(new Event("focus"));
+    const opt = [...root.querySelectorAll(".picker .menu .opt")].find((o) => o.textContent?.includes("light.tree")) as HTMLElement;
+    opt.dispatchEvent(new Event("mousedown", { cancelable: true }));
     click(root, "Save changes");
     await new Promise((r) => setTimeout(r, 20));
     expect((cfg.defaults as { devices: Array<{ entity: string }> }).devices[0]?.entity).toBe("light.tree");
