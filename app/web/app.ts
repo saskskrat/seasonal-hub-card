@@ -728,14 +728,21 @@ function render(): void {
     : S.editing && holiday(S.editing) ? editor(holiday(S.editing) as HolidayCfg)
     : holidaysTab();
   const tabBtn = (id: Tab, label: string): HTMLElement =>
-    h("button", { role: "tab", "aria-selected": String(S.tab === id), onclick: () => { S.tab = id; S.editing = null; render(); } }, label);
+    h("button", { role: "tab", id: `tab-${id}`, "aria-controls": "tabpanel", tabindex: S.tab === id ? 0 : -1, "aria-selected": String(S.tab === id), onkeydown: (e: KeyboardEvent) => {
+      const order: Tab[] = ["main", "holidays", "cards", "status"];
+      const i = order.indexOf(id) + (e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0);
+      if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+      e.preventDefault();
+      S.tab = order[(i + order.length) % order.length] as Tab; S.editing = null; render();
+      (document.getElementById(`tab-${S.tab}`) as HTMLElement | null)?.focus();
+    }, onclick: () => { S.tab = id; S.editing = null; render(); } }, label);
   const ui = h("div", { class: "wrap" },
     h("header", {}, h("h1", {}, "🎁 Seasonal Hub"),
       h("span", { class: `pill ${S.connected ? "ok" : "bad"}` }, S.connected ? "Connected to Home Assistant" : "Not connected")),
     h("nav", { role: "tablist" }, tabBtn("main", "Main settings"), tabBtn("holidays", "Holidays"), tabBtn("cards", "Dashboard cards"), tabBtn("status", "Status")),
     S.notice ? h("div", { class: `msg ${S.notice.kind}`, role: "status" }, S.notice.text) : null,
     S.warnings.length ? h("div", { class: "msg warn" }, `Some stored values were dropped as invalid: ${S.warnings.slice(0, 3).join("; ")}`) : null,
-    body,
+    h("div", { role: "tabpanel", id: "tabpanel", "aria-labelledby": `tab-${S.tab}` }, body),
     S.dirty ? h("div", { class: "sticky" },
       h("button", { class: "btn primary", onclick: () => void save() }, "Save changes"),
       h("button", { class: "btn", onclick: async () => { await loadAll(); S.notice = null; render(); } }, "Discard"),

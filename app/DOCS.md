@@ -11,11 +11,13 @@ Admins see **Seasonal Hub** in the sidebar. You can also use *Settings → Apps 
 Open the **Main settings** tab. Everything you set here applies to every holiday.
 
 1. **Lights and devices:** add a device. The default, **Holiday look**, gives it that holiday's own colour, brightness and, if the light offers a matching effect, that effect. You can also choose on, off or a scene, or set one light's look yourself. Before anything changes, the app saves how each light and switch was.
-2. **Music:** press *Find instances*, search for a playlist, choose one, and add speakers with a volume.
+2. **Music (optional, needs Music Assistant):** press *Find instances*, search for a playlist, choose one, and add speakers with a volume.
 3. **When the season ends:** the default restores everything exactly as it was.
 4. **Save changes.**
 
-4. **Ambience:** gentle falling snow while Christmas is in season, and falling leaves in September, October and November. They show on any dashboard that has a Seasonal Hub card, and both are on by default. A card can opt out with `ambience: false`. Nothing falls for anyone whose device asks to reduce motion.
+## Ambience
+
+Gentle falling snow while Christmas is in season, and falling leaves in September, October and November. They show on any dashboard that has a Seasonal Hub card, and both are on by default. A card can opt out with `ambience: false`. Nothing falls for anyone whose device asks to reduce motion.
 
 ## Change one holiday
 
