@@ -13,11 +13,23 @@ export interface Snippet {
   title: string;
   note: string;
   yaml: string;
+  /** "recommended" is the dynamic card; "legacy" is the older one-card-per-holiday method. */
+  tag?: "recommended" | "legacy";
 }
 
 const SAFE_ID = /^[a-z][a-z0-9_]{0,23}$/;
 
 /** The same cards as the snippets below, as objects, for the "Add to a dashboard" button. */
+/** The dynamic card: whichever holidays are in season, and nothing at all when none are. */
+export function currentCard(): Record<string, unknown> {
+  return {
+    type: CARD_TYPE,
+    current: true,
+    title: "This season",
+    visibility: [{ condition: "numeric_state", entity: "sensor.seasonal_hub", above: 0 }],
+  };
+}
+
 export function launcherCard(): Record<string, unknown> {
   return { type: CARD_TYPE, title: "Seasons" };
 }
@@ -28,6 +40,24 @@ export function holidayCard(id: string): Record<string, unknown> | null {
     type: CARD_TYPE,
     holiday: id,
     visibility: [{ condition: "state", entity: `binary_sensor.seasonal_hub_${id}_in_season`, state: "on" }],
+  };
+}
+
+export function currentSnippet(): Snippet {
+  return {
+    key: "current",
+    tag: "recommended",
+    title: "✨ Current holiday card (recommended)",
+    note: "One card for the whole year. It shows whichever holiday is in season (tap for the easter egg, hold to switch the house, double tap for music) and is gone from the dashboard when no holiday is on.",
+    yaml: [
+      `type: ${CARD_TYPE}`,
+      "current: true",
+      "title: This season",
+      "visibility:",
+      "  - condition: numeric_state",
+      "    entity: sensor.seasonal_hub",
+      "    above: 0",
+    ].join("\n"),
   };
 }
 
@@ -48,8 +78,9 @@ export function holidaySnippet(h: SnippetHoliday): Snippet | null {
   if (!SAFE_ID.test(h.id)) return null;
   return {
     key: h.id,
-    title: `${h.emoji} ${h.name}`,
-    note: "Appears by itself when this season starts and disappears when it ends.",
+    tag: "legacy",
+    title: `${h.emoji} ${h.name} (v1, older method)`,
+    note: "The older way: one card per holiday that appears when its season starts. The current holiday card does this for every holiday with a single card, so use that instead unless you want a fixed layout.",
     yaml: [
       `type: ${CARD_TYPE}`,
       `holiday: ${h.id}`,
@@ -62,7 +93,7 @@ export function holidaySnippet(h: SnippetHoliday): Snippet | null {
 }
 
 export function allSnippets(holidays: readonly SnippetHoliday[]): Snippet[] {
-  const out: Snippet[] = [launcherSnippet()];
+  const out: Snippet[] = [currentSnippet(), launcherSnippet()];
   for (const h of holidays) {
     const s = holidaySnippet(h);
     if (s) out.push(s);

@@ -34,8 +34,9 @@ Open the **Dashboard cards** tab, pick a dashboard and a view, and press **Add**
 
 The app changes a dashboard only when an admin presses Add. It saves the dashboard as it was first, never adds a card twice, and **Undo** puts it back unless someone has edited the dashboard since. Only dashboards edited in the Home Assistant interface can be changed, not YAML ones, and a view that shows a single card (a *panel* view) is skipped.
 
+- **Current holiday card (recommended):** one card for the whole year. It shows whichever holidays are in season right now and disappears from the dashboard when none are. On the card, **tap** plays the easter egg, **hold** switches the house to the holiday (or puts it back if it is already on), and **double tap** plays the music. Hover or focus the card to see a tooltip that says what each gesture does. Change any of them with `tap_action`, `hold_action` and `double_tap_action` (each `action` is one of `toggle`, `activate`, `revert`, `music`, `egg`, `navigate` with a `navigation_path`, or `none`). `tooltips: false` turns the tooltips off.
 - **Launcher card:** one card that expands to every enabled holiday.
-- **Holiday card:** one per holiday. It disappears when that season is over and comes back when the next one starts.
+- **Holiday card (v1, the older method):** one per holiday. It disappears when that season is over and comes back when the next one starts. It still works and has the same gestures and tooltips, but the current holiday card does the same job with one card.
 
 ## Good to know
 

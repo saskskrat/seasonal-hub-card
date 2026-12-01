@@ -73,7 +73,7 @@ describe("C9 app mode: commands only, never device services", () => {
 
   test("the card config cannot name a device or a service", () => {
     const c = normalizeAppConfig({ type: "x", holiday: "christmas", entity: "light.x", service: "light.turn_on", devices: [1] });
-    expect(Object.keys(c).sort()).toEqual(["ambience", "holiday", "show", "title"]);
+    expect(Object.keys(c).sort()).toEqual(["ambience", "current", "holiday", "show", "title", "tooltips"]);
   });
 
   test("an easter egg never needs the app", () => {

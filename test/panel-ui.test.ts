@@ -203,11 +203,22 @@ describe("V3 add a card to a dashboard from the panel", () => {
     expect(root.textContent).toContain("Add to a dashboard");
     click(root, "Add to the dashboard above");
     await new Promise((r) => setTimeout(r, 20));
-    expect(added).toEqual([{ path: null, view: 0, card: "launcher" }]);
+    expect(added).toEqual([{ path: null, view: 0, card: "current" }]);
     expect(root.textContent).toContain('Added to "Home".');
     click(root, "Undo the last add");
     await new Promise((r) => setTimeout(r, 20));
     expect(root.textContent).toContain("the dashboard is back as it was");
+  });
+
+  test("the current holiday card leads as recommended and the per-holiday cards say v1, older method", async () => {
+    const root = await mount();
+    click(root, "Dashboard cards");
+    await new Promise((r) => setTimeout(r, 30));
+    const titles = [...root.querySelectorAll(".card strong")].map((x) => x.textContent ?? "");
+    expect(titles[1]).toContain("Current holiday card");
+    expect(root.textContent).toContain("Recommended");
+    expect(root.textContent).toContain("v1 · older method");
+    expect(titles.some((t) => t.includes("(v1, older method)"))).toBe(true);
   });
 
   test("a panel view is never offered as a place to add", async () => {

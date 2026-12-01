@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0
+
+- **Current holiday card:** one dynamic card that shows whichever holiday is in season and is gone from the dashboard when none is (`current: true`, hidden through a `numeric_state` visibility rule on `sensor.seasonal_hub`). It is the first and recommended card on the Dashboard cards tab.
+- **Tap, hold and double tap:** tap plays the easter egg, hold switches the house to the holiday or puts it back, double tap plays the music. Reassign with `tap_action`, `hold_action` and `double_tap_action`; actions can only be toggle, activate, revert, music, egg, navigate or none, never a device or service. Keyboard and screen-reader users get a tap through the normal click, and the Activate, Revert, music and easter egg buttons stay.
+- **Tooltips:** hover or focus a holiday to see what each gesture does and the last result. `tooltips: false` removes them.
+- **Per-holiday cards are marked "v1, older method"** in the panel and point to the current holiday card. They keep working and get the same gestures and tooltips.
+
 ## 0.4.0
 
 - **Ambience:** falling snow while Christmas is in season and falling leaves through September to November, on any dashboard that shows a Seasonal Hub app card. Gentle by design (a few flakes a second, capped, paused when the tab is hidden, off for reduced motion). Two switches in Main settings; a card can opt out with `ambience: false`. The existing easter egg buttons still work and the ambient effect carries on after them.

@@ -4,7 +4,7 @@ import { ENTITY_DOMAINS } from "../../src/config";
 import { lightCaps, type LightCaps } from "../../src/looks";
 import { listMaEntries, listPlaylists } from "../../src/music";
 import type { Hass } from "../../src/types";
-import { holidayCard, launcherCard } from "../web/cards";
+import { currentCard, holidayCard, launcherCard } from "../web/cards";
 import { addCard, listDashboards, listViews, undoAdd } from "./dashboards";
 import type { Engine } from "./engine";
 import { publicView } from "./publish";
@@ -112,7 +112,7 @@ export function makeHandler(d: Deps): (req: Request, peer: string | null) => Pro
       if (method === "POST" && path === "/api/dashboards/add") {
         const b = (await readBody(req)) as { path?: unknown; view?: unknown; card?: unknown };
         const kind = typeof b.card === "string" ? b.card : "";
-        const card = kind === "launcher" ? launcherCard() : d.store.effective().holidays.some((h) => h.id === kind) ? holidayCard(kind) : null;
+        const card = kind === "current" ? currentCard() : kind === "launcher" ? launcherCard() : d.store.effective().holidays.some((h) => h.id === kind) ? holidayCard(kind) : null;
         if (!card) return fail(404, "unknown card");
         return json(200, await addCard(d.hass, d.dataDir, { path: b.path, view: b.view, card }));
       }
