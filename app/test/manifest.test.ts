@@ -60,7 +60,7 @@ describe("C11 dashboard snippets", () => {
 
   test("every snippet parses as YAML and names the registered card type", () => {
     const snips = allSnippets(hols);
-    expect(snips.length).toBe(3);
+    expect(snips.length).toBe(4);
     for (const s of snips) {
       const doc = Bun.YAML.parse(s.yaml) as Record<string, unknown>;
       expect(doc.type).toBe(CARD_TYPE);
@@ -68,14 +68,14 @@ describe("C11 dashboard snippets", () => {
   });
 
   test("a holiday snippet watches that holiday's own in-season sensor", () => {
-    const doc = Bun.YAML.parse(allSnippets(hols)[1]?.yaml ?? "") as { holiday: string; visibility: Array<{ entity: string; state: string }> };
+    const doc = Bun.YAML.parse(allSnippets(hols)[2]?.yaml ?? "") as { holiday: string; visibility: Array<{ entity: string; state: string }> };
     expect(doc.holiday).toBe("christmas");
     expect(doc.visibility[0]?.entity).toBe("binary_sensor.seasonal_hub_christmas_in_season");
     expect(doc.visibility[0]?.state).toBe("on");
   });
 
   test("an unsafe id never reaches a snippet", () => {
-    expect(allSnippets([{ id: "x\nfoo: bar", name: "n", emoji: "e" }]).length).toBe(1);
+    expect(allSnippets([{ id: "x\nfoo: bar", name: "n", emoji: "e" }]).length).toBe(2);
   });
 
   test("the registered card type exists in the bundled card", () => {

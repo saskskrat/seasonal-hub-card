@@ -82,7 +82,7 @@ function cellsOf(view: Cell): Cell[] {
 }
 
 function sameCard(a: Cell, b: Cell): boolean {
-  return a.type === b.type && (a.holiday ?? null) === (b.holiday ?? null);
+  return a.type === b.type && (a.holiday ?? null) === (b.holiday ?? null) && (a.current === true) === (b.current === true);
 }
 
 export interface AddResult {

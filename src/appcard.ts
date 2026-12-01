@@ -1,5 +1,5 @@
 import { clip } from "./text";
-import { clear, h } from "./dom";
+import { clear, GestureDetector, h } from "./dom";
 import { isSnowy, OverlayEngine } from "./overlay";
 import type { Hass } from "./types";
 
@@ -12,6 +12,8 @@ import type { Hass } from "./types";
 
 export const HUB_SENSOR = "sensor.seasonal_hub";
 export const COMMAND_EVENT = "seasonal_hub_command";
+/** Press-and-hold and double-tap timing in milliseconds. Exported so tests can shorten it. */
+export const GESTURE = { holdMs: 500, doubleMs: 300 };
 const HOLIDAY_ID = /^[a-z][a-z0-9_]{0,23}$/;
 
 export interface HubHoliday {
@@ -28,6 +30,14 @@ export interface HubHoliday {
 
 export type Show = "in-season" | "always";
 
+/** What a tap, a hold or a double tap on a holiday can do. */
+export type CardActionName = "toggle" | "activate" | "revert" | "music" | "egg" | "navigate" | "none";
+export interface CardAction {
+  action: CardActionName;
+  navigation_path?: string;
+}
+const ACTION_NAMES: readonly CardActionName[] = ["toggle", "activate", "revert", "music", "egg", "navigate", "none"];
+
 export interface AppCardConfig {
   title: string;
   holiday?: string;
@@ -35,6 +45,13 @@ export interface AppCardConfig {
   weather_entity?: string;
   /** Falling snow in the Christmas season and falling leaves in autumn, as the app publishes them. Default on. */
   ambience: boolean;
+  /** Dynamic card: shows whichever holidays are in season right now and hides itself when none are. */
+  current: boolean;
+  /** Tooltips that say what each gesture does. Default on. */
+  tooltips: boolean;
+  tap_action?: CardAction;
+  hold_action?: CardAction;
+  double_tap_action?: CardAction;
 }
 
 export type Command = "activate" | "revert" | "music";
@@ -73,6 +90,17 @@ export function readAmbience(hass: Hass | null): string | null {
   return null;
 }
 
+function normAction(raw: unknown, key: string): CardAction | undefined {
+  if (raw === undefined) return undefined;
+  const r = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : null;
+  const name = r?.action;
+  if (typeof name !== "string" || !ACTION_NAMES.includes(name as CardActionName)) throw new Error(`${key}.action must be one of ${ACTION_NAMES.join(", ")}`);
+  if (name !== "navigate") return { action: name as CardActionName };
+  const p = r?.navigation_path;
+  if (typeof p !== "string" || !/^\/[A-Za-z0-9_\-./?=&#]{0,199}$/.test(p) || p.startsWith("//")) throw new Error(`${key}.navigation_path must be a path inside Home Assistant, such as /lovelace/0`);
+  return { action: "navigate", navigation_path: p };
+}
+
 export function normalizeAppConfig(raw: unknown): AppCardConfig {
   if (typeof raw !== "object" || raw === null) throw new Error("Invalid configuration");
   const r = raw as Record<string, unknown>;
@@ -82,8 +110,15 @@ export function normalizeAppConfig(raw: unknown): AppCardConfig {
     title: typeof r.title === "string" && r.title.trim() ? clip(r.title.trim(), 60) : "Seasons",
     show: r.show === "always" ? "always" : "in-season",
     ambience: r.ambience !== false,
+    current: r.current === true,
+    tooltips: r.tooltips !== false,
   };
-  if (holiday) cfg.holiday = holiday;
+  // The dynamic card picks its own holidays, so a fixed one beside it would only confuse.
+  if (holiday && !cfg.current) cfg.holiday = holiday;
+  for (const k of ["tap_action", "hold_action", "double_tap_action"] as const) {
+    const a = normAction(r[k], k);
+    if (a) cfg[k] = a;
+  }
   if (typeof r.weather_entity === "string" && /^weather\.[a-z0-9_]{1,64}$/.test(r.weather_entity)) cfg.weather_entity = r.weather_entity;
   return cfg;
 }
@@ -98,6 +133,11 @@ const CSS = `
 .rows{display:flex;flex-direction:column;gap:6px;margin-top:8px}
 .row{display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px solid var(--divider-color,#ddd)}
 .row .name{flex:1;min-width:0}
+button.main{all:unset;box-sizing:border-box;flex:1;min-width:0;display:flex;align-items:center;gap:10px;cursor:pointer;position:relative;touch-action:manipulation;user-select:none;-webkit-touch-callout:none;border-radius:8px}
+button.main:focus-visible{outline:3px solid var(--primary-color,#03a9f4)}
+.tip{display:none;position:absolute;z-index:5;left:0;top:100%;margin-top:4px;padding:8px 10px;border-radius:8px;background:var(--primary-text-color,#212121);color:var(--card-background-color,#fff);font-size:.8rem;max-width:260px;box-shadow:0 4px 14px rgba(0,0,0,.3)}
+.tip .tl{display:block}
+button.main:hover .tip,button.main:focus-visible .tip{display:block}
 .acts{display:flex;gap:6px;flex-wrap:wrap}
 button.a{all:unset;box-sizing:border-box;cursor:pointer;padding:6px 10px;min-height:32px;border-radius:8px;border:1px solid var(--divider-color,#ccc);font-size:.85rem}
 button.a:focus-visible{outline:3px solid var(--primary-color,#03a9f4)}
@@ -113,7 +153,7 @@ export class SeasonalHubAppCard extends HTMLElement {
     return { type: "custom:seasonal-hub-app-card" };
   }
 
-  private cfg: AppCardConfig = { title: "Seasons", show: "in-season", ambience: true };
+  private cfg: AppCardConfig = { title: "Seasons", show: "in-season", ambience: true, current: false, tooltips: true };
   private _hass: Hass | null = null;
   private root: ShadowRoot;
   private msg = "";
@@ -176,6 +216,7 @@ export class SeasonalHubAppCard extends HTMLElement {
   /** The holidays this card shows. */
   visibleHolidays(): HubHoliday[] {
     const all = readHolidays(this._hass).filter((x) => x.enabled);
+    if (this.cfg.current) return all.filter((x) => x.in_season);
     if (this.cfg.holiday) {
       const one = all.find((x) => x.id === this.cfg.holiday);
       if (!one) return [];
@@ -228,10 +269,71 @@ export class SeasonalHubAppCard extends HTMLElement {
     );
   }
 
-  private row(hol: HubHoliday): HTMLElement {
-    return h(
-      "div",
-      { class: "row" },
+  /** What a tap, hold and double tap do for this holiday. Tap is the harmless one: the real work needs a hold. */
+  actionsFor(hol: HubHoliday): { tap: CardAction; hold: CardAction; double: CardAction } {
+    return {
+      tap: this.cfg.tap_action ?? { action: "egg" },
+      hold: this.cfg.hold_action ?? { action: "toggle" },
+      double: this.cfg.double_tap_action ?? { action: hol.has_music ? "music" : "none" },
+    };
+  }
+
+  private describe(a: CardAction, hol: HubHoliday): string {
+    switch (a.action) {
+      case "toggle": return hol.active ? `put things back after ${hol.name}` : `switch the house to ${hol.name}`;
+      case "activate": return `switch the house to ${hol.name}`;
+      case "revert": return `put things back after ${hol.name}`;
+      case "music": return `play ${hol.name} music`;
+      case "egg": return "play the easter egg";
+      case "navigate": return `open ${a.navigation_path ?? "a page"}`;
+      default: return "nothing";
+    }
+  }
+
+  private run(a: CardAction, hol: HubHoliday): void {
+    switch (a.action) {
+      case "toggle": return void this.send(hol, hol.active ? "revert" : "activate");
+      case "activate":
+      case "revert": return void this.send(hol, a.action);
+      case "music":
+        if (!hol.has_music) return this.say(`${hol.name} has no music set up.`);
+        return void this.send(hol, "music");
+      case "egg": return this.egg(hol);
+      case "navigate": {
+        const p = a.navigation_path;
+        if (p) {
+          history.pushState(null, "", p);
+          window.dispatchEvent(new Event("location-changed"));
+        }
+        return;
+      }
+      default:
+    }
+  }
+
+  private tooltip(hol: HubHoliday, id: string): HTMLElement {
+    const a = this.actionsFor(hol);
+    const line = (label: string, x: CardAction): string | null => (x.action === "none" ? null : `${label}: ${this.describe(x, hol)}`);
+    const lines = [line("Tap", a.tap), line("Hold", a.hold), line("Double tap", a.double)].filter((x): x is string => x !== null);
+    return h("span", { class: "tip", role: "tooltip", id },
+      h("strong", { text: `${hol.name} (${hol.window})` }),
+      ...lines.map((l) => h("span", { class: "tl", text: l })),
+      hol.last ? h("span", { class: "tl", text: `Last: ${hol.last.summary}` }) : null,
+    );
+  }
+
+  /** The emoji and name are the main target: tap, hold and double tap each run their action. */
+  private mainTarget(hol: HubHoliday): HTMLElement {
+    const a = this.actionsFor(hol);
+    const hasDouble = a.double.action !== "none";
+    const tipId = `tip-${hol.id}`;
+    const g = new GestureDetector(
+      { tap: () => this.run(a.tap, hol), hold: () => this.run(a.hold, hol), double: () => this.run(a.double, hol) },
+      undefined,
+      GESTURE.holdMs,
+      hasDouble ? GESTURE.doubleMs : 0,
+    );
+    const el = h("button", { class: "main", type: "button", "aria-describedby": this.cfg.tooltips ? tipId : undefined },
       h("span", { class: "emoji", "aria-hidden": "true", text: hol.emoji }),
       h(
         "span",
@@ -239,8 +341,20 @@ export class SeasonalHubAppCard extends HTMLElement {
         h("span", { class: "t", text: hol.name }),
         h("span", { class: "s" }, hol.window, " ", h("span", { class: `badge${hol.in_season ? " live" : ""}`, text: hol.active ? "Active" : hol.in_season ? "In season" : "Off season" })),
       ),
-      this.buttons(hol),
+      this.cfg.tooltips ? this.tooltip(hol, tipId) : null,
     );
+    el.addEventListener("pointerdown", (e) => { if ((e as PointerEvent).button > 0) return; g.down(); });
+    el.addEventListener("pointerup", () => g.up());
+    el.addEventListener("pointerleave", () => g.cancel());
+    el.addEventListener("pointercancel", () => g.cancel());
+    el.addEventListener("contextmenu", (e) => e.preventDefault());
+    // A click with no pointer behind it comes from the keyboard or a screen reader: that is a tap.
+    el.addEventListener("click", (e) => { if (e.detail === 0) this.run(a.tap, hol); });
+    return el;
+  }
+
+  private row(hol: HubHoliday): HTMLElement {
+    return h("div", { class: "row" }, this.mainTarget(hol), this.buttons(hol));
   }
 
   private render(): void {
@@ -248,7 +362,7 @@ export class SeasonalHubAppCard extends HTMLElement {
     const hols = this.visibleHolidays();
     const parts: Node[] = [h("style", { text: CSS })];
     const missing = this._hass !== null && !this._hass.states[HUB_SENSOR];
-    if (this.cfg.holiday && hols.length === 0 && !missing) {
+    if ((this.cfg.holiday || this.cfg.current) && hols.length === 0 && !missing) {
       // Off season (or disabled): show nothing at all. Hide the host too so a stacked layout closes up.
       this.style.display = "none";
       this.dispatchEvent(new CustomEvent("card-visibility-changed", { detail: { value: false }, bubbles: true, composed: true }));
@@ -259,8 +373,8 @@ export class SeasonalHubAppCard extends HTMLElement {
     this.dispatchEvent(new CustomEvent("card-visibility-changed", { detail: { value: true }, bubbles: true, composed: true }));
     if (missing) {
       parts.push(h("div", { class: "card empty", text: "Seasonal Hub app not found. Install and start the app, then open its panel to set it up." }));
-    } else if (this.cfg.holiday) {
-      parts.push(h("div", { class: "card" }, this.row(hols[0] as HubHoliday), h("div", { class: "msg", role: "status", "aria-live": "polite", text: this.msg })));
+    } else if (this.cfg.holiday || this.cfg.current) {
+      parts.push(h("div", { class: "card" }, ...hols.map((x) => this.row(x)), h("div", { class: "msg", role: "status", "aria-live": "polite", text: this.msg })));
     } else {
       const live = hols.filter((x) => x.in_season);
       const first = live[0];

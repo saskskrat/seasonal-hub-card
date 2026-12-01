@@ -6,7 +6,7 @@ import { lightCaps, pickEffect, resolveDevice, suggestScenes } from "../../src/l
 import { addCard, listDashboards, listViews, undoAdd } from "../src/dashboards";
 import { Engine } from "../src/engine";
 import { Store } from "../src/store";
-import { holidayCard, launcherCard } from "../web/cards";
+import { allSnippets, currentCard, holidayCard, launcherCard } from "../web/cards";
 import { FakeHass, tmpDir, xmas } from "./helpers";
 
 const xm = { id: "christmas" } as const;
@@ -140,6 +140,26 @@ describe("V3 add a card to a dashboard, safely", () => {
     const { hass, dir } = dash();
     await addCard(hass, dir, { path: "tablet", view: 1, card: launcherCard() });
     expect(((hass.lovelace.tablet as ReturnType<typeof sectionsCfg>).views[1] as { cards: unknown[] }).cards.length).toBe(2);
+  });
+
+  test("the dynamic card is its own card: it can sit beside a holiday card but not twice", async () => {
+    const { hass, dir } = dash();
+    await addCard(hass, dir, { path: null, view: 0, card: holidayCard("christmas") as Record<string, unknown> });
+    await addCard(hass, dir, { path: null, view: 0, card: currentCard() });
+    await expect(addCard(hass, dir, { path: null, view: 0, card: currentCard() })).rejects.toThrow("already");
+    const v = (hass.lovelace[""] as ReturnType<typeof sectionsCfg>).views[0] as { sections: Array<{ cards: unknown[] }> };
+    expect(JSON.stringify(v.sections[0]?.cards.at(-1))).toContain("numeric_state");
+  });
+
+  test("snippets: the dynamic card leads and is recommended, holiday cards are labelled the older method", () => {
+    const snips = allSnippets([{ id: "christmas", name: "Christmas", emoji: "🎄" }]);
+    expect(snips[0]?.key).toBe("current");
+    expect(snips[0]?.tag).toBe("recommended");
+    expect(snips[0]?.yaml).toContain("current: true");
+    expect(snips[0]?.yaml).toContain("above: 0");
+    const old = snips.find((s) => s.key === "christmas");
+    expect(old?.tag).toBe("legacy");
+    expect(old?.title).toContain("v1");
   });
 
   test("refuses a card that is already there, a panel view, and a missing view", async () => {
