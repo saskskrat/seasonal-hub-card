@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0 (release candidate)
+
+- **README rewritten around the app:** a short pitch, a four-step quick start with the real repository address, and an honest list of what has not been checked. The original standalone card's documentation moved to `docs/standalone-card.md`.
+- **Accessibility:** the card's ⓘ button is a 34px target, the panel's tab bar has proper tab and tab-panel roles and works with the arrow keys, and focused tiles get a clear outline.
+- **Store details:** the repository address and maintainer are set, and the changelog ships with the app.
+- Fixed stale text in the changelog and app guide.
+
 ## 0.5.1
 
 - **Back to the original look:** the holiday card is the round-icon tile again ("Christmas is coming!", "Tap to light up the house") with the small ⓘ in the corner for help and the extra buttons. The gestures are the original ones: tap lights up, press and hold adds the music, double-tap puts things back.
@@ -8,7 +15,7 @@
 ## 0.5.0
 
 - **Current holiday card:** one dynamic card that shows whichever holiday is in season and is gone from the dashboard when none is (`current: true`, hidden through a `numeric_state` visibility rule on `sensor.seasonal_hub`). It is the first and recommended card on the Dashboard cards tab.
-- **Tap, hold and double tap:** tap plays the easter egg, hold switches the house to the holiday or puts it back, double tap plays the music. Reassign with `tap_action`, `hold_action` and `double_tap_action`; actions can only be toggle, activate, revert, music, egg, navigate or none, never a device or service. Keyboard and screen-reader users get a tap through the normal click, and the Activate, Revert, music and easter egg buttons stay.
+- **Tap, hold and double tap** (the defaults were replaced in 0.5.1): reassign with `tap_action`, `hold_action` and `double_tap_action`; actions can only be toggle, activate, revert, music, egg, navigate or none, never a device or service. Keyboard and screen-reader users get a tap through the normal click, and the Activate, Revert, music and easter egg buttons stay.
 - **Tooltips:** hover or focus a holiday to see what each gesture does and the last result. `tooltips: false` removes them.
 - **Per-holiday cards are marked "v1, older method"** in the panel and point to the current holiday card. They keep working and get the same gestures and tooltips.
 
@@ -26,7 +33,7 @@
 - **Discovery:** the panel reads each light's colour modes and effect list from Home Assistant, offers only effects the light really has, shows which lights match the holiday, and suggests scenes named for it. No extra add-on is needed.
 - **Add to a dashboard:** a button on the Dashboard cards tab adds the launcher or a holiday card to the dashboard and view you choose. It saves the old dashboard first, refuses duplicates and panel views, and Undo restores it unless the dashboard changed since.
 
-## 0.2.0 (unreleased)
+## 0.2.0
 
 - **Seasonal Hub app** (`app/`): a Home Assistant app with an admin-only sidebar panel (ingress), a TypeScript/Bun backend that activates and reverts holidays by the calendar, snapshots kept on disk so a restart cannot lose the way back, and published `sensor.seasonal_hub` plus one in-season binary sensor per holiday.
 - **Main settings plus per-holiday overrides:** set devices, music and the way things are put back once, and let any holiday override a section (devices, music, or revert) on its own. A configuration made before this keeps behaving the same.

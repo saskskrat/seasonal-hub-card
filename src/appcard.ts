@@ -139,11 +139,11 @@ const CSS = `
 .items,.rows{display:flex;flex-direction:column;gap:8px}
 .rows{margin-top:8px}
 .tile{position:relative;display:flex;align-items:center;border-radius:var(--ha-card-border-radius,12px);background:var(--ha-card-background,var(--card-background-color,#fff));border:var(--ha-card-border-width,1px) solid var(--ha-card-border-color,var(--divider-color,#e0e0e0));box-shadow:var(--ha-card-box-shadow,none);color:var(--primary-text-color,#212121);padding:10px 12px}
-button.main{all:unset;box-sizing:border-box;flex:1;min-width:0;display:flex;align-items:center;gap:12px;cursor:pointer;position:relative;touch-action:manipulation;user-select:none;-webkit-touch-callout:none;border-radius:8px;padding-right:22px}
+button.main{all:unset;box-sizing:border-box;flex:1;min-width:0;display:flex;align-items:center;gap:12px;cursor:pointer;position:relative;touch-action:manipulation;user-select:none;-webkit-touch-callout:none;border-radius:8px;padding-right:30px}
 button.main:focus-visible{outline:3px solid var(--primary-color,#03a9f4)}
 .shape{flex:none;width:42px;height:42px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:1.35rem;line-height:1;background:color-mix(in srgb,var(--accent,var(--primary-color,#03a9f4)) 20%,transparent)}
 .name{flex:1;min-width:0}
-.info{all:unset;position:absolute;top:2px;right:4px;width:24px;height:24px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--secondary-text-color,#727272);font-size:16px;border-radius:50%}
+.info{all:unset;position:absolute;top:0;right:2px;width:34px;height:34px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--secondary-text-color,#727272);font-size:16px;border-radius:50%}
 .info:hover{color:var(--primary-text-color,#212121)}
 .info:focus-visible{outline:3px solid var(--primary-color,#03a9f4)}
 .help{margin:4px 2px 0;padding:10px 12px;border-radius:12px;background:var(--secondary-background-color,#f3f3f3);color:var(--primary-text-color,#212121);font-size:.85rem}

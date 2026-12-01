@@ -745,7 +745,7 @@ describe("(q) README and repo hygiene", () => {
   const root = join(import.meta.dir, "..");
   const readme = readFileSync(join(root, "README.md"), "utf8");
   // Built from pieces so this file does not contain the strings it hunts for.
-  const banned = [["jd", "oug"], ["Mur", "ray"], ["sask", "skrat"], ["murr", "ay.pizza"], ["Reg", "ina"], ["Sha", "una"], ["claude.ai", "/code/session"], ["session", "_01"]].map((p) => p.join("").toLowerCase());
+  const banned = [["jd", "oug"], ["Mur", "ray"], ["murr", "ay.pizza"], ["Reg", "ina"], ["Sha", "una"], ["claude.ai", "/code/session"], ["session", "_01"]].map((p) => p.join("").toLowerCase());
   const git = (args: string[]): string | null => {
     if (!existsSync(join(root, ".git"))) return null;
     const r = Bun.spawnSync(["git", ...args], { cwd: root });
@@ -755,13 +755,16 @@ describe("(q) README and repo hygiene", () => {
   test("no unverified comfort claims, no leftover placeholder, a pre-publish checklist", () => {
     expect(readme.toLowerCase()).not.toContain("phone friendly");
     expect(readme).not.toContain("<your-account>");
-    expect(readme).toContain("OWNER");
-    expect(readme).toContain("Before you publish");
-    expect(readme).toContain("single-commit");
+    // The public repository address is real now, so no placeholder and no owner-only checklist may remain.
+    expect(readme).not.toContain("OWNER");
+    expect(readme).not.toContain("Before you publish");
+    expect(readme).toContain("https://github.com/saskskrat/seasonal-hub-card");
   });
 
   test("README documents the decisions (admin-only entry lookup, time zones, overlapping windows, snapshot scope, import)", () => {
-    for (const phrase of ["admin", "browser", "Home Assistant's time zone", "overlap", "media_player", "Import", "always asks"]) expect(readme).toContain(phrase);
+    // The standalone card's decisions live in docs/standalone-card.md; the app README states the admin and browser caveats.
+    const all = readme + readFileSync(join(root, "docs/standalone-card.md"), "utf8");
+    for (const phrase of ["admin", "browser", "Home Assistant's time zone", "overlap", "media_player", "Import", "always asks"]) expect(all).toContain(phrase);
   });
 
   test("no personal strings and no session link anywhere in the working tree (every file, dist included)", () => {
