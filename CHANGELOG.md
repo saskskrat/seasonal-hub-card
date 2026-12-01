@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.1
+
+- **Back to the original look:** the holiday card is the round-icon tile again ("Christmas is coming!", "Tap to light up the house") with the small ⓘ in the corner for help and the extra buttons. The gestures are the original ones: tap lights up, press and hold adds the music, double-tap puts things back.
+- **Christmas easter egg and snow are the animated code version again:** white snowfall drawn as dots (it was coming out black) and Santa's sleigh with two reindeer, the lead one with a glowing nose, drawn in code instead of emoji. On December 24 and 25 Santa also flies by on his own every minute or two.
+
 ## 0.5.0
 
 - **Current holiday card:** one dynamic card that shows whichever holiday is in season and is gone from the dashboard when none is (`current: true`, hidden through a `numeric_state` visibility rule on `sensor.seasonal_hub`). It is the first and recommended card on the Dashboard cards tab.

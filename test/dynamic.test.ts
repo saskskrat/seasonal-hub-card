@@ -82,37 +82,40 @@ describe("D1 the dynamic card shows only what is in season", () => {
   });
 });
 
-describe("D2 tap, hold and double tap", () => {
-  test("tap plays the easter egg and sends nothing to the house", async () => {
+describe("D2 tap, hold and double tap (the original card's gestures)", () => {
+  test("tap lights up the house", async () => {
     const hass = new FakeHass([hol("christmas")]);
     const el = mount({ current: true }, hass);
     fire(main(el), "pointerdown");
     fire(main(el), "pointerup");
-    await wait(80);
-    expect(hass.calls).toEqual([]);
-    expect(root(el).querySelector(".msg")?.textContent).toContain("easter egg");
+    await wait(100);
+    expect(sent(hass)).toEqual(["activate"]);
     el.remove();
   });
 
-  test("hold switches the house on, and on an active holiday puts it back", async () => {
+  test("hold lights up the house and plays the music, in that order", async () => {
     const hass = new FakeHass([hol("christmas")]);
+    const el = mount({ current: true }, hass);
+    fire(main(el), "pointerdown");
+    await wait(80);
+    fire(main(el), "pointerup");
+    await wait(60);
+    expect(sent(hass)).toEqual(["activate", "music"]);
+    el.remove();
+  });
+
+  test("hold with no music set up only lights up", async () => {
+    const hass = new FakeHass([hol("christmas", { has_music: false })]);
     const el = mount({ current: true }, hass);
     fire(main(el), "pointerdown");
     await wait(80);
     fire(main(el), "pointerup");
     await wait(60);
     expect(sent(hass)).toEqual(["activate"]);
-    hass.publish([hol("christmas", { active: true })]);
-    el.hass = hass;
-    fire(main(el), "pointerdown");
-    await wait(80);
-    fire(main(el), "pointerup");
-    await wait(60);
-    expect(sent(hass)).toEqual(["activate", "revert"]);
     el.remove();
   });
 
-  test("double tap plays the music and does not also fire the tap", async () => {
+  test("double tap puts things back and does not also fire the tap", async () => {
     const hass = new FakeHass([hol("christmas")]);
     const el = mount({ current: true }, hass);
     for (let i = 0; i < 2; i++) {
@@ -120,14 +123,13 @@ describe("D2 tap, hold and double tap", () => {
       fire(main(el), "pointerup");
     }
     await wait(120);
-    expect(sent(hass)).toEqual(["music"]);
-    expect(root(el).querySelector(".msg")?.textContent).not.toContain("easter egg");
+    expect(sent(hass)).toEqual(["revert"]);
     el.remove();
   });
 
   test("each gesture can be reassigned, and none turns it off", async () => {
     const hass = new FakeHass([hol("christmas")]);
-    const el = mount({ current: true, tap_action: { action: "activate" }, hold_action: { action: "none" }, double_tap_action: { action: "none" } }, hass);
+    const el = mount({ current: true, tap_action: { action: "egg" }, hold_action: { action: "none" }, double_tap_action: { action: "none" } }, hass);
     fire(main(el), "pointerdown");
     await wait(80);
     fire(main(el), "pointerup");
@@ -136,13 +138,14 @@ describe("D2 tap, hold and double tap", () => {
     fire(main(el), "pointerdown");
     fire(main(el), "pointerup");
     await wait(20);
-    expect(sent(hass)).toEqual(["activate"]);
+    expect(hass.calls).toEqual([]);
+    expect(root(el).querySelector(".msg")?.textContent).toContain("easter egg");
     el.remove();
   });
 
-  test("with no music set up the double tap does nothing, so a tap is not delayed", async () => {
-    const hass = new FakeHass([hol("christmas", { has_music: false })]);
-    const el = mount({ current: true, tap_action: { action: "activate" } }, hass);
+  test("with the double tap switched off a tap is not delayed", async () => {
+    const hass = new FakeHass([hol("christmas")]);
+    const el = mount({ current: true, double_tap_action: { action: "none" } }, hass);
     fire(main(el), "pointerdown");
     fire(main(el), "pointerup");
     await wait(15);
@@ -152,7 +155,7 @@ describe("D2 tap, hold and double tap", () => {
 
   test("a keyboard or screen reader click counts as a tap, a mouse click does not run twice", async () => {
     const hass = new FakeHass([hol("christmas")]);
-    const el = mount({ current: true, tap_action: { action: "activate" } }, hass);
+    const el = mount({ current: true }, hass);
     main(el).click();
     expect(sent(hass)).toEqual(["activate"]);
     main(el).dispatchEvent(new MouseEvent("click", { detail: 1, bubbles: true }));
@@ -171,25 +174,61 @@ describe("D2 tap, hold and double tap", () => {
   });
 });
 
-describe("D3 tooltips and action config", () => {
+describe("D3 the look of the original Mushroom tile, the info icon and tooltips", () => {
+  test("a tile with the holiday icon, the title and what a tap does", () => {
+    const hass = new FakeHass([hol("christmas")]);
+    const el = mount({ current: true }, hass);
+    const r = root(el);
+    expect(r.querySelector(".shape")?.textContent).toBe("🎄");
+    expect(r.querySelector(".name .t")?.textContent).toBe("🎄 Christmas is coming!");
+    expect(r.querySelector(".name .s")?.textContent).toBe("Tap to light up the house");
+    expect((r.querySelector(".item") as HTMLElement).getAttribute("style")).toContain("--accent:#e53935");
+    el.remove();
+  });
+
+  test("when it is on, it says so", () => {
+    const hass = new FakeHass([hol("christmas", { active: true })]);
+    const el = mount({ current: true }, hass);
+    expect(root(el).querySelector(".name .t")?.textContent).toBe("🎄 Christmas is on");
+    el.remove();
+  });
+
+  test("the buttons stay out of sight until the info icon is pressed, and it explains the gestures", () => {
+    const hass = new FakeHass([hol("christmas")]);
+    const el = mount({ current: true }, hass);
+    expect(root(el).querySelector("button.a")).toBeNull();
+    const info = root(el).querySelector("button.info") as HTMLButtonElement;
+    expect(info.getAttribute("aria-expanded")).toBe("false");
+    info.click();
+    const help = root(el).querySelector(".help") as HTMLElement;
+    expect(help.textContent).toContain("Tap: light up the house.");
+    expect(help.textContent).toContain("Press and hold: light up the house and play the music.");
+    expect(help.textContent).toContain("Double-tap: put things back.");
+    expect(root(el).querySelectorAll(".help button.a").length).toBe(4);
+    expect((root(el).querySelector("button.info") as HTMLButtonElement).getAttribute("aria-expanded")).toBe("true");
+    (root(el).querySelector("button.info") as HTMLButtonElement).click();
+    expect(root(el).querySelector(".help")).toBeNull();
+    el.remove();
+  });
+
   test("the tooltip says what each gesture does and is tied to the control", () => {
     const hass = new FakeHass([hol("christmas", { last: { at: "x", action: "activate", ok: true, summary: "7 lights on" } })]);
     const el = mount({ current: true }, hass);
     const tip = root(el).querySelector("[role=tooltip]") as HTMLElement;
-    expect(tip.textContent).toContain("Tap: play the easter egg");
-    expect(tip.textContent).toContain("Hold: switch the house to Christmas");
-    expect(tip.textContent).toContain("Double tap: play Christmas music");
+    expect(tip.textContent).toContain("Tap: light up the house");
+    expect(tip.textContent).toContain("Press and hold: light up the house and play the music");
+    expect(tip.textContent).toContain("Double-tap: put things back");
     expect(tip.textContent).toContain("Last: 7 lights on");
     expect(main(el).getAttribute("aria-describedby")).toBe(tip.id);
     el.remove();
   });
 
-  test("the tooltip follows the configuration and the holiday's state", () => {
+  test("the tooltip and help follow the configuration", () => {
     const hass = new FakeHass([hol("christmas", { active: true })]);
-    const el = mount({ current: true, hold_action: { action: "revert" }, double_tap_action: { action: "none" } }, hass);
+    const el = mount({ current: true, hold_action: { action: "toggle" }, double_tap_action: { action: "none" } }, hass);
     const tip = root(el).querySelector("[role=tooltip]") as HTMLElement;
-    expect(tip.textContent).toContain("Hold: put things back after Christmas");
-    expect(tip.textContent).not.toContain("Double tap");
+    expect(tip.textContent).toContain("Press and hold: put things back");
+    expect(tip.textContent).not.toContain("Double-tap");
     el.remove();
   });
 
@@ -200,10 +239,11 @@ describe("D3 tooltips and action config", () => {
     el.remove();
   });
 
-  test("the older per-holiday card gets the same gestures and tooltip", async () => {
+  test("the older per-holiday card gets the same tile, gestures and tooltip", async () => {
     const hass = new FakeHass([hol("christmas")]);
     const el = mount({ holiday: "christmas" }, hass);
     expect(root(el).querySelector("[role=tooltip]")).not.toBeNull();
+    expect(root(el).querySelector(".tile")).not.toBeNull();
     fire(main(el), "pointerdown");
     await wait(80);
     fire(main(el), "pointerup");
@@ -219,6 +259,7 @@ describe("D3 tooltips and action config", () => {
     expect(() => normalizeAppConfig({ tap_action: { action: "navigate", navigation_path: "//evil.example" } })).toThrow("navigation_path");
     expect(() => normalizeAppConfig({ tap_action: { action: "navigate", navigation_path: "https://evil.example" } })).toThrow("navigation_path");
     expect(normalizeAppConfig({ tap_action: { action: "navigate", navigation_path: "/lovelace/0" } }).tap_action).toEqual({ action: "navigate", navigation_path: "/lovelace/0" });
+    expect(normalizeAppConfig({ hold_action: { action: "activate-music" } }).hold_action).toEqual({ action: "activate-music" });
   });
 
   test("no action can name a device or a service", () => {

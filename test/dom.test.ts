@@ -60,7 +60,7 @@ describe("overlay engine", () => {
       e.acquire({});
       e.play("christmas", { snowy });
       for (let i = 0; i < 20; i++) e.step(100);
-      return e.particles.filter((p) => p.kind === "fall").length;
+      return e.particles.filter((p) => p.kind === "flake").length;
     };
     expect(count(true)).toBeGreaterThan(count(false));
     const e = OverlayEngine.get();
@@ -268,7 +268,7 @@ describe("card and access panel", () => {
     card.triggerEgg("christmas");
     const e = OverlayEngine.get();
     for (let i = 0; i < 20; i++) e.step(100);
-    expect(e.particles.filter((p) => p.kind === "fall").length).toBeGreaterThan(40);
+    expect(e.particles.filter((p) => p.kind === "flake").length).toBeGreaterThan(40);
   });
   test("hostile names and emoji are rendered as text, never as markup", () => {
     const evil = '<img src=x onerror="window.pwned=1"><script>window.pwned=1</script>';

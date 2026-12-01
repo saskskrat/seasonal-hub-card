@@ -48,7 +48,7 @@ export function currentSnippet(): Snippet {
     key: "current",
     tag: "recommended",
     title: "✨ Current holiday card (recommended)",
-    note: "One card for the whole year. It shows whichever holiday is in season (tap for the easter egg, hold to switch the house, double tap for music) and is gone from the dashboard when no holiday is on.",
+    note: "One card for the whole year. It shows whichever holiday is in season and is gone from the dashboard when no holiday is on. Tap lights up the house, press and hold adds the music, double-tap puts things back, and the small info icon explains it and holds the easter egg button.",
     yaml: [
       `type: ${CARD_TYPE}`,
       "current: true",

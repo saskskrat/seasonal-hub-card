@@ -39,6 +39,8 @@ function mount(cfg: Record<string, unknown>, hass: FakeHass): SeasonalHubAppCard
 
 const root = (el: SeasonalHubAppCard): ShadowRoot => el.shadowRoot as ShadowRoot;
 const btn = (el: SeasonalHubAppCard, label: string): HTMLButtonElement => {
+  // The buttons live in the card's help panel: open it the way a person would, with the info button.
+  if (![...root(el).querySelectorAll("button")].some((x) => x.textContent === label)) (root(el).querySelector("button.info") as HTMLButtonElement | null)?.click();
   const b = [...root(el).querySelectorAll("button")].find((x) => x.textContent === label);
   if (!b) throw new Error(`no ${label} button`);
   return b;
