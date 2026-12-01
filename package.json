@@ -1,6 +1,6 @@
 {
   "name": "seasonal-hub-card",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Home Assistant dashboard card: one-tap seasonal lights, music and overlay easter eggs.",
   "private": true,
   "type": "module",

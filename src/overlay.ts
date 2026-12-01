@@ -7,7 +7,9 @@
 
 export const MAX_PARTICLES = 150;
 
-export type EggKind = "fall" | "rise" | "fly" | "hop" | "firework" | "santa";
+import { drawSanta, isSantaDay } from "./santa";
+
+export type EggKind = "fall" | "rise" | "fly" | "hop" | "firework" | "santa" | "flake";
 
 interface Particle {
   kind: EggKind;
@@ -71,6 +73,33 @@ function faller(s: SpawnState, w: number, glyphs: string[], size: [number, numbe
   };
 }
 
+/** A plain white snowflake drawn as a dot. No glyph, so it is white on every device. */
+function flake(s: SpawnState, w: number, speed: [number, number]): Particle {
+  return {
+    kind: "flake",
+    glyph: "",
+    x: s.rand() * w,
+    y: -4,
+    vx: (s.rand() - 0.5) * 24,
+    vy: speed[0] + s.rand() * (speed[1] - speed[0]),
+    size: 1.2 + s.rand() * 2.2,
+    rot: 0,
+    vr: 0,
+    age: 0,
+    ttl: 25_000,
+    phase: s.rand() * 6.28,
+  };
+}
+
+/** Santa's team, drawn in code. Starts off the left edge and flies right. */
+function santaFlight(s: SpawnState, w: number, h: number): Particle {
+  const scale = Math.max(0.6, Math.min(1.2, w / 800));
+  return {
+    kind: "santa", glyph: "", x: -260 * scale, y: 60 + s.rand() * h * 0.2, vx: 156 * scale,
+    vy: 0, size: scale, rot: 0, vr: 0, age: 0, ttl: 40_000, phase: 0,
+  };
+}
+
 function riser(s: SpawnState, w: number, h: number, glyphs: string[]): Particle {
   const sz = 16 + s.rand() * 18;
   return {
@@ -124,13 +153,10 @@ const EFFECTS: Record<string, EffectDef> = {
     spawn(s, w, h) {
       const out: Particle[] = [];
       const n = rate(s, "snow", s.snowy ? 60 : 18);
-      for (let i = 0; i < n; i++) out.push(faller(s, w, ["❄", "❅", "❆"], [10, 22], [30, 80]));
+      for (let i = 0; i < n; i++) out.push(flake(s, w, [25, 75]));
       if (s.elapsed >= 3000 && !s.acc.santa) {
         s.acc.santa = 1;
-        out.push({
-          kind: "santa", glyph: "🎅🛷", x: -80, y: h * 0.18, vx: Math.max(120, w / 6), vy: 0,
-          size: 44, rot: 0, vr: 0, age: 0, ttl: 40_000, phase: 0,
-        });
+        out.push(santaFlight(s, w, h));
       }
       return out;
     },
@@ -194,9 +220,14 @@ const EFFECTS: Record<string, EffectDef> = {
   "snow-ambient": {
     duration: Infinity,
     ambient: true,
-    spawn(s, w) {
+    spawn(s, w, h) {
       const out: Particle[] = [];
-      for (let i = 0, n = rate(s, "snow", s.snowy ? 12 : 6); i < n; i++) out.push(faller(s, w, ["❄", "❅", "❆"], [10, 20], [30, 75]));
+      for (let i = 0, n = rate(s, "snow", s.snowy ? 12 : 6); i < n; i++) out.push(flake(s, w, [25, 75]));
+      // On the 24th and 25th Santa also drops by on his own, about once a minute or two.
+      if (isSantaDay(new Date()) && s.elapsed >= (s.acc.nextSanta ?? 15_000)) {
+        s.acc.nextSanta = s.elapsed + 60_000 + s.rand() * 60_000;
+        out.push(santaFlight(s, w, h));
+      }
       return out;
     },
   },
@@ -467,6 +498,10 @@ export class OverlayEngine {
           p.x += p.vx * sec;
           p.y += Math.sin(p.phase) * 15 * sec;
           break;
+        case "flake":
+          p.x += (p.vx + Math.sin(p.phase) * 14) * sec;
+          p.y += p.vy * sec;
+          break;
         case "firework":
           p.x += p.vx * sec;
           p.y += p.vy * sec;
@@ -474,7 +509,7 @@ export class OverlayEngine {
           break;
       }
     }
-    this.particles = this.particles.filter((p) => p.age < p.ttl && p.x > -120 && p.x < w + 120 && p.y > -120 && p.y < h + 120);
+    this.particles = this.particles.filter((p) => p.age < p.ttl && p.x > (p.kind === "santa" ? -420 : -120) && p.x < w + 120 && p.y > -120 && p.y < h + 120);
     this.draw(w, h);
   }
 
@@ -496,6 +531,16 @@ export class OverlayEngine {
         ctx.beginPath();
         ctx.arc(0, 0, 2.5, 0, Math.PI * 2);
         ctx.fill();
+      } else if (p.kind === "flake") {
+        ctx.fillStyle = "rgba(255,255,255,0.85)";
+        ctx.strokeStyle = "rgba(110,130,160,0.35)";
+        ctx.lineWidth = 0.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.size, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else if (p.kind === "santa") {
+        drawSanta(ctx, 0, Math.sin(p.x / 70) * 14 * p.size, p.size, p.age);
       } else {
         ctx.font = `${Math.round(p.size)}px sans-serif`;
         ctx.textBaseline = "middle";

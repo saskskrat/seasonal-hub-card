@@ -31,12 +31,18 @@ export interface HubHoliday {
 export type Show = "in-season" | "always";
 
 /** What a tap, a hold or a double tap on a holiday can do. */
-export type CardActionName = "toggle" | "activate" | "revert" | "music" | "egg" | "navigate" | "none";
+export type CardActionName = "toggle" | "activate" | "activate-music" | "revert" | "music" | "egg" | "navigate" | "none";
 export interface CardAction {
   action: CardActionName;
   navigation_path?: string;
 }
-const ACTION_NAMES: readonly CardActionName[] = ["toggle", "activate", "revert", "music", "egg", "navigate", "none"];
+const ACTION_NAMES: readonly CardActionName[] = ["toggle", "activate", "activate-music", "revert", "music", "egg", "navigate", "none"];
+
+/** The accent colour of each built-in holiday's icon circle. Anything else uses the theme colour. */
+const ACCENT: Record<string, string> = {
+  christmas: "#e53935", halloween: "#fb8c00", valentines: "#ec407a", stpatricks: "#43a047",
+  easter: "#ab47bc", canadaday: "#e53935", thanksgiving: "#a1662f",
+};
 
 export interface AppCardConfig {
   title: string;
@@ -129,12 +135,19 @@ const CSS = `
 .head{display:flex;align-items:center;gap:12px;min-height:40px;cursor:pointer;list-style:none}
 .head::-webkit-details-marker{display:none}
 .emoji{font-size:1.8rem;line-height:1}
-.t{font-weight:600;display:block}.s{font-size:.85rem;opacity:.8;display:block}
-.rows{display:flex;flex-direction:column;gap:6px;margin-top:8px}
-.row{display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px solid var(--divider-color,#ddd)}
-.row .name{flex:1;min-width:0}
-button.main{all:unset;box-sizing:border-box;flex:1;min-width:0;display:flex;align-items:center;gap:10px;cursor:pointer;position:relative;touch-action:manipulation;user-select:none;-webkit-touch-callout:none;border-radius:8px}
+.t{font-weight:500;font-size:14px;display:block;line-height:1.3}.s{font-size:12px;color:var(--secondary-text-color,#727272);display:block;line-height:1.3}
+.items,.rows{display:flex;flex-direction:column;gap:8px}
+.rows{margin-top:8px}
+.tile{position:relative;display:flex;align-items:center;border-radius:var(--ha-card-border-radius,12px);background:var(--ha-card-background,var(--card-background-color,#fff));border:var(--ha-card-border-width,1px) solid var(--ha-card-border-color,var(--divider-color,#e0e0e0));box-shadow:var(--ha-card-box-shadow,none);color:var(--primary-text-color,#212121);padding:10px 12px}
+button.main{all:unset;box-sizing:border-box;flex:1;min-width:0;display:flex;align-items:center;gap:12px;cursor:pointer;position:relative;touch-action:manipulation;user-select:none;-webkit-touch-callout:none;border-radius:8px;padding-right:22px}
 button.main:focus-visible{outline:3px solid var(--primary-color,#03a9f4)}
+.shape{flex:none;width:42px;height:42px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:1.35rem;line-height:1;background:color-mix(in srgb,var(--accent,var(--primary-color,#03a9f4)) 20%,transparent)}
+.name{flex:1;min-width:0}
+.info{all:unset;position:absolute;top:2px;right:4px;width:24px;height:24px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--secondary-text-color,#727272);font-size:16px;border-radius:50%}
+.info:hover{color:var(--primary-text-color,#212121)}
+.info:focus-visible{outline:3px solid var(--primary-color,#03a9f4)}
+.help{margin:4px 2px 0;padding:10px 12px;border-radius:12px;background:var(--secondary-background-color,#f3f3f3);color:var(--primary-text-color,#212121);font-size:.85rem}
+.help p{margin:0 0 8px}
 .tip{display:none;position:absolute;z-index:5;left:0;top:100%;margin-top:4px;padding:8px 10px;border-radius:8px;background:var(--primary-text-color,#212121);color:var(--card-background-color,#fff);font-size:.8rem;max-width:260px;box-shadow:0 4px 14px rgba(0,0,0,.3)}
 .tip .tl{display:block}
 button.main:hover .tip,button.main:focus-visible .tip{display:block}
@@ -142,9 +155,7 @@ button.main:hover .tip,button.main:focus-visible .tip{display:block}
 button.a{all:unset;box-sizing:border-box;cursor:pointer;padding:6px 10px;min-height:32px;border-radius:8px;border:1px solid var(--divider-color,#ccc);font-size:.85rem}
 button.a:focus-visible{outline:3px solid var(--primary-color,#03a9f4)}
 button.a:disabled{opacity:.5;cursor:default}
-.badge{font-size:.72rem;padding:1px 8px;border-radius:999px;background:var(--secondary-background-color,#eee)}
-.badge.live{background:var(--primary-color,#03a9f4);color:var(--text-primary-color,#fff)}
-.msg{font-size:.8rem;padding-top:6px;min-height:1em}
+.msg{font-size:.8rem;padding-top:6px;min-height:1em;color:var(--secondary-text-color,#727272)}
 .empty{opacity:.8;font-size:.9rem}
 `;
 
@@ -159,6 +170,7 @@ export class SeasonalHubAppCard extends HTMLElement {
   private msg = "";
   private lastSig = "";
   private opened = false;
+  private helpOpen = new Set<string>();
 
   constructor() {
     super();
@@ -269,30 +281,37 @@ export class SeasonalHubAppCard extends HTMLElement {
     );
   }
 
-  /** What a tap, hold and double tap do for this holiday. Tap is the harmless one: the real work needs a hold. */
+  /** What a tap, hold and double tap do for this holiday: the same as the original cards. Tap lights up, hold adds the music, double tap puts things back. */
   actionsFor(hol: HubHoliday): { tap: CardAction; hold: CardAction; double: CardAction } {
+    void hol;
     return {
-      tap: this.cfg.tap_action ?? { action: "egg" },
-      hold: this.cfg.hold_action ?? { action: "toggle" },
-      double: this.cfg.double_tap_action ?? { action: hol.has_music ? "music" : "none" },
+      tap: this.cfg.tap_action ?? { action: "activate" },
+      hold: this.cfg.hold_action ?? { action: "activate-music" },
+      double: this.cfg.double_tap_action ?? { action: "revert" },
     };
   }
 
   private describe(a: CardAction, hol: HubHoliday): string {
     switch (a.action) {
-      case "toggle": return hol.active ? `put things back after ${hol.name}` : `switch the house to ${hol.name}`;
-      case "activate": return `switch the house to ${hol.name}`;
-      case "revert": return `put things back after ${hol.name}`;
-      case "music": return `play ${hol.name} music`;
+      case "toggle": return hol.active ? "put things back" : "light up the house";
+      case "activate": return "light up the house";
+      case "activate-music": return hol.has_music ? "light up the house and play the music" : "light up the house";
+      case "revert": return "put things back";
+      case "music": return "play the music";
       case "egg": return "play the easter egg";
       case "navigate": return `open ${a.navigation_path ?? "a page"}`;
-      default: return "nothing";
+      default: return "do nothing";
     }
   }
 
   private run(a: CardAction, hol: HubHoliday): void {
     switch (a.action) {
       case "toggle": return void this.send(hol, hol.active ? "revert" : "activate");
+      case "activate-music":
+        return void (async () => {
+          await this.send(hol, "activate");
+          if (hol.has_music) await this.send(hol, "music");
+        })();
       case "activate":
       case "revert": return void this.send(hol, a.action);
       case "music":
@@ -314,7 +333,7 @@ export class SeasonalHubAppCard extends HTMLElement {
   private tooltip(hol: HubHoliday, id: string): HTMLElement {
     const a = this.actionsFor(hol);
     const line = (label: string, x: CardAction): string | null => (x.action === "none" ? null : `${label}: ${this.describe(x, hol)}`);
-    const lines = [line("Tap", a.tap), line("Hold", a.hold), line("Double tap", a.double)].filter((x): x is string => x !== null);
+    const lines = [line("Tap", a.tap), line("Press and hold", a.hold), line("Double-tap", a.double)].filter((x): x is string => x !== null);
     return h("span", { class: "tip", role: "tooltip", id },
       h("strong", { text: `${hol.name} (${hol.window})` }),
       ...lines.map((l) => h("span", { class: "tl", text: l })),
@@ -333,17 +352,15 @@ export class SeasonalHubAppCard extends HTMLElement {
       GESTURE.holdMs,
       hasDouble ? GESTURE.doubleMs : 0,
     );
+    const live = hol.in_season;
+    const primary = live ? `${hol.emoji} ${hol.name} ${hol.active ? "is on" : "is coming!"}` : hol.name;
+    const secondary = live ? (a.tap.action === "none" ? "Press and hold for more" : `Tap to ${this.describe(a.tap, hol)}`) : `${hol.window} · Off season`;
     const el = h("button", { class: "main", type: "button", "aria-describedby": this.cfg.tooltips ? tipId : undefined },
-      h("span", { class: "emoji", "aria-hidden": "true", text: hol.emoji }),
-      h(
-        "span",
-        { class: "name" },
-        h("span", { class: "t", text: hol.name }),
-        h("span", { class: "s" }, hol.window, " ", h("span", { class: `badge${hol.in_season ? " live" : ""}`, text: hol.active ? "Active" : hol.in_season ? "In season" : "Off season" })),
-      ),
+      h("span", { class: "shape", "aria-hidden": "true", text: hol.emoji }),
+      h("span", { class: "name" }, h("span", { class: "t", text: primary }), h("span", { class: "s", text: secondary })),
       this.cfg.tooltips ? this.tooltip(hol, tipId) : null,
     );
-    el.addEventListener("pointerdown", (e) => { if ((e as PointerEvent).button > 0) return; g.down(); });
+        el.addEventListener("pointerdown", (e) => { if ((e as PointerEvent).button > 0) return; g.down(); });
     el.addEventListener("pointerup", () => g.up());
     el.addEventListener("pointerleave", () => g.cancel());
     el.addEventListener("pointercancel", () => g.cancel());
@@ -353,8 +370,27 @@ export class SeasonalHubAppCard extends HTMLElement {
     return el;
   }
 
+  /** The help text, in the words of the original holiday cards. */
+  private helpText(hol: HubHoliday): string {
+    const a = this.actionsFor(hol);
+    const part = (label: string, x: CardAction): string | null => (x.action === "none" ? null : `${label}: ${this.describe(x, hol)}.`);
+    return ["How this card works.", part("Tap", a.tap), part("Press and hold", a.hold), part("Double-tap", a.double)].filter((x): x is string => x !== null).join(" ");
+  }
+
   private row(hol: HubHoliday): HTMLElement {
-    return h("div", { class: "row" }, this.mainTarget(hol), this.buttons(hol));
+    const open = this.helpOpen.has(hol.id);
+    const helpId = `help-${hol.id}`;
+    const info = h("button", { class: "info", type: "button", title: "How this card works", "aria-label": `How the ${hol.name} card works`, "aria-expanded": String(open), "aria-controls": helpId, text: "ⓘ" });
+    info.addEventListener("click", () => {
+      if (open) this.helpOpen.delete(hol.id);
+      else this.helpOpen.add(hol.id);
+      this.render();
+    });
+    const accent = ACCENT[hol.id];
+    return h("div", { class: "item", style: accent ? `--accent:${accent}` : undefined },
+      h("div", { class: "tile" }, this.mainTarget(hol), info),
+      open ? h("div", { class: "help", id: helpId }, h("p", { text: this.helpText(hol) }), this.buttons(hol)) : null,
+    );
   }
 
   private render(): void {
@@ -374,7 +410,7 @@ export class SeasonalHubAppCard extends HTMLElement {
     if (missing) {
       parts.push(h("div", { class: "card empty", text: "Seasonal Hub app not found. Install and start the app, then open its panel to set it up." }));
     } else if (this.cfg.holiday || this.cfg.current) {
-      parts.push(h("div", { class: "card" }, ...hols.map((x) => this.row(x)), h("div", { class: "msg", role: "status", "aria-live": "polite", text: this.msg })));
+      parts.push(h("div", { class: "items" }, ...hols.map((x) => this.row(x))), h("div", { class: "msg", role: "status", "aria-live": "polite", text: this.msg }));
     } else {
       const live = hols.filter((x) => x.in_season);
       const first = live[0];

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { HUB_SENSOR, normalizeAppConfig, readAmbience, SeasonalHubAppCard } from "../src/appcard";
 import { MAX_PARTICLES, OverlayEngine } from "../src/overlay";
+import { drawSanta, isSantaDay } from "../src/santa";
 import type { Hass } from "../src/types";
 import "../src/main";
 
@@ -123,5 +124,61 @@ describe("A2 the app card follows what the app publishes", () => {
     expect(OverlayEngine.get().ambient).toBe("snow-ambient");
     expect(normalizeAppConfig({ ambience: false }).ambience).toBe(false);
     expect(normalizeAppConfig({}).ambience).toBe(true);
+  });
+});
+
+describe("A4 the original look: white flakes and Santa drawn in code", () => {
+  test("snow is plain white dots with no text glyph, so it can never come out black", () => {
+    const e = OverlayEngine.get();
+    e.acquire({});
+    e.setAmbient("snow-ambient");
+    run(e, 20_000);
+    expect(e.particles.length).toBeGreaterThan(10);
+    for (const p of e.particles) {
+      expect(p.kind).toBe("flake");
+      expect(p.glyph).toBe("");
+    }
+  });
+
+  test("the Christmas egg is dots plus Santa's sleigh, with no emoji at all", () => {
+    const e = OverlayEngine.get();
+    e.acquire({});
+    e.play("christmas", {});
+    run(e, 5_000);
+    const kinds = new Set(e.particles.map((p) => p.kind));
+    expect(kinds.has("flake")).toBe(true);
+    expect(kinds.has("santa")).toBe(true);
+    for (const p of e.particles) expect(p.glyph).toBe("");
+  });
+
+  test("Santa starts off the left edge and is not dropped before he flies in", () => {
+    const e = OverlayEngine.get();
+    e.acquire({});
+    e.play("christmas", {});
+    run(e, 3_200);
+    const santa = e.particles.find((p) => p.kind === "santa");
+    expect(santa).toBeDefined();
+    expect((santa?.x ?? 0) < 0).toBe(true);
+    run(e, 6_000);
+    expect((e.particles.find((p) => p.kind === "santa")?.x ?? -999) > 0).toBe(true);
+  });
+
+  test("he drops by on his own only on the 24th and 25th", () => {
+    expect(isSantaDay(new Date(2026, 11, 24))).toBe(true);
+    expect(isSantaDay(new Date(2026, 11, 25))).toBe(true);
+    expect(isSantaDay(new Date(2026, 11, 23))).toBe(false);
+    expect(isSantaDay(new Date(2026, 10, 24))).toBe(false);
+  });
+
+  test("the sleigh draws without text and the lead reindeer has a glowing red nose", () => {
+    const calls: string[] = [];
+    const ctx = new Proxy({}, {
+      get: (_t, k) => (k === "fillStyle" || k === "strokeStyle" || k === "shadowColor" ? undefined : () => void calls.push(String(k))),
+      set: (_t, k, v) => { if (k === "shadowColor") calls.push(`glow:${String(v)}`); return true; },
+    }) as unknown as CanvasRenderingContext2D;
+    drawSanta(ctx, 100, 100, 1, 500);
+    expect(calls).not.toContain("fillText");
+    expect(calls.some((c) => c === "glow:#ff4040")).toBe(true);
+    expect(calls.filter((c) => c === "ellipse").length).toBeGreaterThan(4);
   });
 });
