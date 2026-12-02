@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.0
+
+- **Choose where a card goes when you add it to a dashboard.** In *Dashboard cards*, pick the position (top or bottom), and in a sections view the section (or a new section of its own) and the width: full width, half, a third or a quarter. Left alone it still goes to the bottom of the last section at the card's own size. At the top of a section the card goes below the section's heading. Other view types have no sections or widths, so only the position is offered there. Undo still puts the dashboard back exactly.
+
 ## 0.10.1
 
 - **Fixed: tapping a holiday card did nothing on a touch screen.** A touch screen reports the finger leaving right after it lifts, and the card took that as a press that slid away and dropped the tap. Tap, press and hold, and double-tap now work on a tablet.

@@ -130,11 +130,11 @@ export function makeHandler(d: Deps): (req: Request, peer: string | null) => Pro
         return json(200, { views: await listViews(d.hass, url.searchParams.get("path")) });
       }
       if (method === "POST" && path === "/api/dashboards/add") {
-        const b = (await readBody(req)) as { path?: unknown; view?: unknown; card?: unknown };
+        const b = (await readBody(req)) as { path?: unknown; view?: unknown; card?: unknown; at?: unknown; place?: unknown; width?: unknown };
         const kind = typeof b.card === "string" ? b.card : "";
         const card = kind === "current" ? currentCard() : kind === "launcher" ? launcherCard() : d.store.effective().holidays.some((h) => h.id === kind) ? holidayCard(kind) : null;
         if (!card) return fail(404, "unknown card");
-        return json(200, await addCard(d.hass, d.dataDir, { path: b.path, view: b.view, card }));
+        return json(200, await addCard(d.hass, d.dataDir, { path: b.path, view: b.view, card, at: b.at, place: b.place, width: b.width }));
       }
       if (method === "POST" && path === "/api/dashboards/undo") {
         const b = (await readBody(req)) as { backup?: unknown };

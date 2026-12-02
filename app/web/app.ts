@@ -20,7 +20,7 @@ interface RunLine { label: string; ok: boolean; warn?: boolean; message: string 
 interface RunResult { summary: string; ok: boolean; results: RunLine[] }
 interface Ent { entity_id: string; name: string; caps?: LightCaps }
 interface DashInfo { url_path: string | null; title: string }
-interface ViewInfo { index: number; title: string; type: string }
+interface ViewInfo { index: number; title: string; type: string; sections?: Array<{ index: number; title: string }> }
 interface Ambience { snow: boolean; leaves: boolean }
 type AccessMode = "admin" | "anyone" | "password";
 interface AccessReply { mode?: AccessMode; has_password?: boolean; problem?: string | null }
@@ -79,7 +79,7 @@ const S = {
   maEntries: [] as Array<{ entry_id: string; title: string }>,
   playlists: [] as Array<{ name: string; uri: string }>,
   search: "",
-  dash: { list: null as DashInfo[] | null, views: [] as ViewInfo[], path: null as string | null, view: -1, busy: false, undo: null as string | null, note: null as { text: string; bad: boolean } | null },
+  dash: { list: null as DashInfo[] | null, views: [] as ViewInfo[], path: null as string | null, view: -1, at: "bottom", place: "", width: "", busy: false, undo: null as string | null, note: null as { text: string; bad: boolean } | null },
 };
 
 const root = document.getElementById("root") as HTMLElement;
@@ -676,6 +676,8 @@ async function loadViews(path: string | null): Promise<void> {
   S.dash.path = path;
   S.dash.views = [];
   S.dash.view = -1;
+  S.dash.place = "";
+  S.dash.width = "";
   try {
     S.dash.views = (await api<{ views?: ViewInfo[] }>(`dashboards/views${path ? `?path=${encodeURIComponent(path)}` : ""}`)).views ?? [];
     const want = readMemory()?.views[path ?? ""];
@@ -692,7 +694,7 @@ async function addToDashboard(card: string, title: string): Promise<void> {
   if (S.dash.view < 0 || S.dash.busy) return;
   S.dash.busy = true;
   try {
-    const r = await api<{ backup: string; message: string }>("dashboards/add", { method: "POST", body: { path: S.dash.path, view: S.dash.view, card } });
+    const r = await api<{ backup: string; message: string }>("dashboards/add", { method: "POST", body: { path: S.dash.path, view: S.dash.view, card, at: S.dash.at, place: S.dash.place === "" ? undefined : S.dash.place === "new" ? "new" : Number(S.dash.place), width: S.dash.width === "" ? undefined : Number(S.dash.width) } });
     S.dash.undo = r.backup;
     S.dash.note = { text: `${title}: ${r.message} Open the dashboard and refresh it to see the card.`, bad: false };
   } catch (e) {
@@ -716,12 +718,34 @@ async function undoDashboard(): Promise<void> {
   render();
 }
 
+/** Where in the view the card goes, and how wide. Width and section only exist in a sections view. */
+function placementRow(): Node {
+  const v = S.dash.views.find((x) => x.index === S.dash.view);
+  if (!v) return h("span", {});
+  const choose = (id: string, label: string, value: string, options: Array<[string, string]>, set: (x: string) => void): Node => {
+    const sel = h("select", { id, onchange: (e: Event) => set((e.target as HTMLSelectElement).value) }, ...options.map(([val, text]) => h("option", { value: val }, text)));
+    sel.value = value;
+    return h("span", { class: "row" }, h("label", { for: id }, label), sel);
+  };
+  const where: Array<[string, string]> = [["", "The last section"], ...(v.sections ?? []).map((s): [string, string] => [String(s.index), s.title]), ["new", "A new section of its own"]];
+  const widths: Array<[string, string]> = [["", "The card's own size (half)"], ["12", "Full width"], ["6", "Half"], ["4", "A third"], ["3", "A quarter"]];
+  const sections = v.type === "sections";
+  return h("div", {},
+    h("div", { class: "row" },
+      choose("place-at", "Position", S.dash.at, [["bottom", "Bottom"], ["top", "Top"]], (x) => { S.dash.at = x; render(); }),
+      sections ? choose("place-where", "In", S.dash.place, where, (x) => { S.dash.place = x; render(); }) : null,
+      sections ? choose("place-width", "Width", S.dash.width, widths, (x) => { S.dash.width = x; render(); }) : null,
+    ),
+    sections ? null : h("p", { class: "hint" }, "This view lays its cards out by itself, so there is no section or width to choose."),
+  );
+}
+
 function dashboardPicker(): Node {
   if (S.dash.list === null) return h("p", { class: "hint" }, "Loading your dashboards…");
   const usable = S.dash.views.filter((v) => v.type !== "panel");
   const dashSel = h("select", { onchange: async (e: Event) => { await loadViews((e.target as HTMLSelectElement).value || null); remember(); } },
     ...S.dash.list.map((d) => h("option", { value: d.url_path ?? "" }, d.title)));
-  const viewSel = h("select", { onchange: (e: Event) => { S.dash.view = Number((e.target as HTMLSelectElement).value); remember(); render(); } },
+  const viewSel = h("select", { onchange: (e: Event) => { S.dash.view = Number((e.target as HTMLSelectElement).value); S.dash.place = ""; S.dash.width = ""; remember(); render(); } },
     ...(usable.length ? usable.map((v) => h("option", { value: String(v.index) }, v.title)) : [h("option", { value: "-1" }, "No usable view")]));
   // Chosen after the options exist: that is what every browser agrees on.
   dashSel.value = S.dash.path ?? "";
@@ -735,6 +759,7 @@ function dashboardPicker(): Node {
       h("label", {}, "View"),
       viewSel,
     ),
+    placementRow(),
     S.dash.note ? h("div", { class: `msg ${S.dash.note.bad ? "bad" : ""}`, role: "status" }, S.dash.note.text) : null,
     S.dash.undo ? h("div", { class: "row" }, h("button", { class: "btn", onclick: () => void undoDashboard() }, "Undo the last add")) : null,
     h("p", { class: "hint" }, "Only dashboards you edit in the Home Assistant interface can be changed. Dashboards written in YAML are not listed."),
