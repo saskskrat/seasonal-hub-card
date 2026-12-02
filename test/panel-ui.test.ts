@@ -18,7 +18,7 @@ let accessPuts: Array<Record<string, unknown>> = [];
 const placedCard = { path: null, dashboard: "Overview", view: 0, view_title: "Home", section: 0, section_title: "Section 1: Lights", card: 2, kind: "This season (dynamic card)", fingerprint: "abc123" };
 let placed: Array<Record<string, unknown>> = [];
 let removed: Array<Record<string, unknown>> = [];
-let added: Array<{ path: string | null; view: number; card: string; at?: string; place?: number | string; width?: number }> = [];
+let added: Array<{ path: string | null; view: number; card: string; at?: string; place?: number | string; width?: number; color_mode?: string }> = [];
 
 function install(): void {
   (globalThis as unknown as { fetch: unknown }).fetch = async (url: string, init?: RequestInit): Promise<Response> => {
@@ -228,7 +228,7 @@ describe("V3 add a card to a dashboard from the panel", () => {
     expect(root.textContent).toContain("Add to a dashboard");
     click(root, "Add to the dashboard above");
     await new Promise((r) => setTimeout(r, 20));
-    expect(added).toEqual([{ path: null, view: 0, card: "current", at: "bottom" }]);
+    expect(added).toEqual([{ path: null, view: 0, card: "current", at: "bottom", color_mode: "system" }]);
     expect(root.textContent).toContain('Added to "Home".');
     click(root, "Undo the last change");
     await new Promise((r) => setTimeout(r, 20));
@@ -402,7 +402,7 @@ describe("X5 choosing where the card goes and how wide", () => {
     pick(root, "place-width", "12");
     click(root, "Add to the dashboard above");
     await new Promise((r) => setTimeout(r, 20));
-    expect(added).toEqual([{ path: null, view: 0, card: "current", at: "top", place: 1, width: 12 }]);
+    expect(added).toEqual([{ path: null, view: 0, card: "current", at: "top", place: 1, width: 12, color_mode: "system" }]);
   });
 
   test("a section across the whole dashboard is sent as wide", async () => {
@@ -410,7 +410,7 @@ describe("X5 choosing where the card goes and how wide", () => {
     pick(root, "place-where", "wide");
     click(root, "Add to the dashboard above");
     await new Promise((r) => setTimeout(r, 20));
-    expect(added[0]).toEqual({ path: null, view: 0, card: "current", at: "bottom", place: "wide" });
+    expect(added[0]).toEqual({ path: null, view: 0, card: "current", at: "bottom", place: "wide" , color_mode: "system"});
   });
 
   test("a new section is sent as new", async () => {
@@ -418,7 +418,7 @@ describe("X5 choosing where the card goes and how wide", () => {
     pick(root, "place-where", "new");
     click(root, "Add to the dashboard above");
     await new Promise((r) => setTimeout(r, 20));
-    expect(added[0]).toEqual({ path: null, view: 0, card: "current", at: "bottom", place: "new" });
+    expect(added[0]).toEqual({ path: null, view: 0, card: "current", at: "bottom", place: "new" , color_mode: "system"});
   });
 
   test("a view that lays cards out by itself offers position only, and says why", async () => {
@@ -433,7 +433,7 @@ describe("X5 choosing where the card goes and how wide", () => {
     expect(root.textContent).toContain("lays its cards out by itself");
     click(root, "Add to the dashboard above");
     await new Promise((r) => setTimeout(r, 20));
-    expect(added[0]).toEqual({ path: null, view: 2, card: "current", at: "bottom" });
+    expect(added[0]).toEqual({ path: null, view: 2, card: "current", at: "bottom", color_mode: "system" });
   });
 });
 
@@ -480,5 +480,42 @@ describe("X6 removing a card from the panel", () => {
     const root = await opens();
     const b = [...root.querySelectorAll("button")].find((x) => x.textContent === "Remove") as HTMLButtonElement;
     expect(b.getAttribute("aria-label")).toBe("Remove This season (dynamic card), on Overview › Home › Section 1: Lights");
+  });
+});
+
+describe("X7 choosing the card colour when adding", () => {
+  const opens = async (): Promise<HTMLElement> => {
+    const root = await mount();
+    click(root, "Dashboard cards");
+    await new Promise((r) => setTimeout(r, 40));
+    return root;
+  };
+  const pick = (root: HTMLElement, id: string, value: string): void => {
+    const s = root.querySelector("#" + id) as HTMLSelectElement;
+    s.value = value;
+    s.dispatchEvent(new Event("change"));
+  };
+
+  test("system colour is the default and holiday colour is the other choice", async () => {
+    const root = await opens();
+    expect([...root.querySelectorAll("#place-colour option")].map((o) => o.textContent)).toEqual(["System colour (follows your theme)", "Holiday colour as the background"]);
+    expect((root.querySelector("#place-colour") as HTMLSelectElement).value).toBe("system");
+  });
+
+  test("choosing the holiday colour is sent, and the panel explains the text stays readable", async () => {
+    const root = await opens();
+    pick(root, "place-colour", "holiday");
+    expect(root.textContent).toContain("easy reading");
+    click(root, "Add to the dashboard above");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(added[0]?.color_mode).toBe("holiday");
+  });
+
+  test("a new section warns that it pushes the others over", async () => {
+    const root = await opens();
+    pick(root, "place-where", "new");
+    expect(root.textContent).toContain("move over by one");
+    pick(root, "place-where", "wide");
+    expect(root.textContent).toContain("other sections start below it");
   });
 });

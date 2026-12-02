@@ -82,7 +82,7 @@ const S = {
   search: "",
   placed: null as PlacedCard[] | null,
   removing: null as string | null,
-  dash: { list: null as DashInfo[] | null, views: [] as ViewInfo[], path: null as string | null, view: -1, at: "bottom", place: "", width: "", busy: false, undo: null as string | null, note: null as { text: string; bad: boolean } | null },
+  dash: { list: null as DashInfo[] | null, views: [] as ViewInfo[], path: null as string | null, view: -1, at: "bottom", place: "", width: "", colour: "system", busy: false, undo: null as string | null, note: null as { text: string; bad: boolean } | null },
 };
 
 const root = document.getElementById("root") as HTMLElement;
@@ -697,7 +697,7 @@ async function addToDashboard(card: string, title: string): Promise<void> {
   if (S.dash.view < 0 || S.dash.busy) return;
   S.dash.busy = true;
   try {
-    const r = await api<{ backup: string; message: string }>("dashboards/add", { method: "POST", body: { path: S.dash.path, view: S.dash.view, card, at: S.dash.at, place: S.dash.place === "" ? undefined : S.dash.place === "new" || S.dash.place === "wide" ? S.dash.place : Number(S.dash.place), width: S.dash.width === "" ? undefined : Number(S.dash.width) } });
+    const r = await api<{ backup: string; message: string }>("dashboards/add", { method: "POST", body: { path: S.dash.path, view: S.dash.view, card, at: S.dash.at, place: S.dash.place === "" ? undefined : S.dash.place === "new" || S.dash.place === "wide" ? S.dash.place : Number(S.dash.place), width: S.dash.width === "" ? undefined : Number(S.dash.width), color_mode: S.dash.colour } });
     S.dash.undo = r.backup;
     S.placed = null;
     S.dash.note = { text: `${title}: ${r.message} Open the dashboard and refresh it to see the card.`, bad: false };
@@ -735,12 +735,19 @@ function placementRow(): Node {
   const where: Array<[string, string]> = [["", "The last section"], ...(v.sections ?? []).map((s): [string, string] => [String(s.index), s.title]), ["wide", "A new section across the whole dashboard"], ["new", "A new section, one column wide"]];
   const widths: Array<[string, string]> = [["", "The card's own size (half the section)"], ["12", "Full width of the section"], ["6", "Half the section"], ["4", "A third of the section"], ["3", "A quarter of the section"]];
   const sections = v.type === "sections";
+  const colours: Array<[string, string]> = [["system", "System colour (follows your theme)"], ["holiday", "Holiday colour as the background"]];
+  const note = S.dash.place === "wide" ? "This spans every column, so the other sections start below it." : S.dash.place === "new" ? "A new section takes a column of its own, so the sections after it move over by one." : "";
   return h("div", {},
+    h("div", { class: "row" },
+      choose("place-colour", "Card colour", S.dash.colour, colours, (x) => { S.dash.colour = x; render(); }),
+    ),
+    S.dash.colour === "holiday" ? h("p", { class: "hint" }, "The card takes the holiday's colour, with white or dark text chosen for easy reading. A holiday without a colour of its own keeps the system colour.") : null,
     h("div", { class: "row" },
       choose("place-at", "Position", S.dash.at, [["bottom", "Bottom"], ["top", "Top"]], (x) => { S.dash.at = x; render(); }),
       sections ? choose("place-where", "In", S.dash.place, where, (x) => { S.dash.place = x; render(); }) : null,
       sections ? choose("place-width", "Width", S.dash.width, widths, (x) => { S.dash.width = x; render(); }) : null,
     ),
+    note ? h("p", { class: "hint" }, note) : null,
     sections ? null : h("p", { class: "hint" }, "This view lays its cards out by itself, so there is no section or width to choose."),
   );
 }

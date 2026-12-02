@@ -1,5 +1,6 @@
 import { type AccessMode, deriveKey, MAX_PASSWORD, proofFor, randomHex, RUN_SCRIPT } from "./access";
 import { clip } from "./text";
+import { readableOn } from "./contrast";
 import { clear, GestureDetector, h } from "./dom";
 import { isSnowy, OverlayEngine } from "./overlay";
 import type { Hass } from "./types";
@@ -32,6 +33,7 @@ export interface HubHoliday {
 }
 
 export type Show = "in-season" | "always";
+export type ColorMode = "system" | "holiday";
 
 /** What a tap, a hold or a double tap on a holiday can do. */
 export type CardActionName = "toggle" | "activate" | "activate-music" | "revert" | "music" | "egg" | "navigate" | "none";
@@ -58,6 +60,8 @@ export interface AppCardConfig {
   current: boolean;
   /** Tooltips that say what each gesture does. Default on. */
   tooltips: boolean;
+  /** "system" keeps the theme's card colour; "holiday" uses the holiday's own colour as the background, with text that stays easy to read. */
+  color_mode: ColorMode;
   tap_action?: CardAction;
   hold_action?: CardAction;
   double_tap_action?: CardAction;
@@ -154,7 +158,10 @@ export function normalizeAppConfig(raw: unknown): AppCardConfig {
     ambience: r.ambience !== false,
     current: r.current === true,
     tooltips: r.tooltips !== false,
+    color_mode: "system",
   };
+  if (r.color_mode !== undefined && r.color_mode !== "system" && r.color_mode !== "holiday") throw new Error("color_mode must be system or holiday");
+  if (r.color_mode === "holiday") cfg.color_mode = "holiday";
   // The dynamic card picks its own holidays, so a fixed one beside it would only confuse.
   if (holiday && !cfg.current) cfg.holiday = holiday;
   for (const k of ["tap_action", "hold_action", "double_tap_action"] as const) {
@@ -188,6 +195,10 @@ button.main:focus-visible{outline:3px solid var(--primary-color,#03a9f4)}
 .tip .tl{display:block}
 button.main:hover .tip,button.main:focus-visible .tip{display:block}
 .item.open button.main .tip{display:none}
+.item.tinted .tile{background:var(--bg);color:var(--fg);border-color:transparent}
+.item.tinted .t,.item.tinted .s,.item.tinted .info{color:var(--fg)}
+.item.tinted .shape{background:color-mix(in srgb,var(--fg) 22%,transparent)}
+.item.tinted button.main:focus-visible,.item.tinted .info:focus-visible{outline-color:var(--fg)}
 @media (hover:none){.tip{display:none!important}}
 .acts{display:flex;gap:6px;flex-wrap:wrap}
 button.a{all:unset;box-sizing:border-box;cursor:pointer;padding:6px 10px;min-height:32px;border-radius:8px;border:1px solid var(--divider-color,#ccc);font-size:.85rem}
@@ -205,7 +216,7 @@ export class SeasonalHubAppCard extends HTMLElement {
     return { type: "custom:seasonal-hub-app-card" };
   }
 
-  private cfg: AppCardConfig = { title: "Seasons", show: "in-season", ambience: true, current: false, tooltips: true };
+  private cfg: AppCardConfig = { title: "Seasons", show: "in-season", ambience: true, current: false, tooltips: true, color_mode: "system" };
   private _hass: Hass | null = null;
   private root: ShadowRoot;
   private msg = "";
@@ -564,7 +575,11 @@ export class SeasonalHubAppCard extends HTMLElement {
       this.render();
     });
     const accent = ACCENT[hol.id];
-    return h("div", { class: open ? "item open" : "item", "data-id": hol.id, style: accent ? `--accent:${accent}` : undefined },
+    // Holiday colour as the background: only for a holiday that has a colour, and always with readable text.
+    const tint = accent && this.cfg.color_mode === "holiday" ? readableOn(accent) : null;
+    const style = accent ? `--accent:${accent}${tint ? `;--bg:${tint.bg};--fg:${tint.fg}` : ""}` : undefined;
+    const cls = ["item", open ? "open" : "", tint ? "tinted" : ""].filter(Boolean).join(" ");
+    return h("div", { class: cls, "data-id": hol.id, style },
       h("div", { class: "tile" }, this.mainTarget(hol), info),
       this.ask?.id === hol.id ? this.passwordForm(hol) : null,
       open ? h("div", { class: "help", id: helpId }, h("p", { text: this.helpText(hol) }), this.buttons(hol)) : null,
