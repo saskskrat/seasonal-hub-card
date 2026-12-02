@@ -36,6 +36,13 @@ export interface ViewInfo {
 
 /** Card widths on the 12-column grid of a sections view: a quarter, a third, a half, the whole row. */
 export const WIDTHS: readonly number[] = [3, 4, 6, 12];
+/** The card's colour setting for the card the app adds: only "holiday" is written, since "system" is the default. */
+export function withColour(card: Record<string, unknown>, mode: unknown): Record<string, unknown> {
+  if (mode === undefined || mode === null || mode === "" || mode === "system") return card;
+  if (mode !== "holiday") throw new Error("color_mode must be system or holiday");
+  return { ...card, color_mode: "holiday" };
+}
+
 const WIDTH_NAMES: Record<number, string> = { 3: "a quarter of the section", 4: "a third of the section", 6: "half the section", 12: "the full width of the section" };
 
 /** How many columns a sections view has across (Home Assistant's default is 4). A section can span them all. */
@@ -145,7 +152,9 @@ export async function addCard(
   const blank = (x: unknown): boolean => x === undefined || x === null || x === "";
   if (!blank(req.width) && !WIDTHS.includes(req.width as number)) throw new Error("width must be 3, 4, 6 or 12");
   if (!blank(req.width) && view.type !== "sections") throw new Error("Width can only be chosen in a sections view. Other views lay cards out by themselves.");
-  const card: Cell = blank(req.width) ? req.card : { ...req.card, grid_options: { columns: req.width } };
+  // 12 means the whole row. A section that spans several columns has a wider grid, so "full" is what always fills it.
+  const columns = (w: unknown): number | string => (w === 12 ? "full" : (w as number));
+  const card: Cell = blank(req.width) ? req.card : { ...req.card, grid_options: { columns: columns(req.width) } };
   let where: string;
 
   if (view.type === "sections") {
@@ -154,7 +163,7 @@ export async function addCard(
       // A "wide" section spans every column of the view; a card's own width only fills its section.
       const wide = req.place === "wide";
       const fresh: Cell = wide
-        ? { type: "grid", column_span: viewColumns(view), cards: [blank(req.width) ? { ...card, grid_options: { columns: 12 } } : card] }
+        ? { type: "grid", column_span: viewColumns(view), cards: [blank(req.width) ? { ...card, grid_options: { columns: "full" } } : card] }
         : { type: "grid", cards: [card] };
       if (at === "top") sections.unshift(fresh);
       else sections.push(fresh);

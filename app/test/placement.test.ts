@@ -98,7 +98,7 @@ describe("P1b a section across the whole dashboard", () => {
     const r = await add({ place: "wide", at: "top" });
     const first = view(0).sections?.[0] as unknown as { column_span: number; cards: Cell[] };
     expect(first.column_span).toBe(2);
-    expect(first.cards[0]?.grid_options).toEqual({ columns: 12 });
+    expect(first.cards[0]?.grid_options).toEqual({ columns: "full" });
     expect(r.message).toContain("a new section across the whole dashboard at the top");
   });
 
@@ -131,7 +131,7 @@ describe("P2 width", () => {
       const { view, add } = rig();
       const r = await add({ width: w });
       const card = view(0).sections?.[1]?.cards.at(-1) as Cell;
-      expect(card.grid_options).toEqual({ columns: w });
+      expect(card.grid_options).toEqual({ columns: w === 12 ? "full" : w });
       expect(r.message.endsWith(`, ${name}.`)).toBe(true);
     }
   });

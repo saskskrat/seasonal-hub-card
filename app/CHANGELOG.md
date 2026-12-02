@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.0
+
+- **Card colour: system or holiday.** A card can keep your theme's colour (the default) or use the holiday's own colour as its background. The text is white or near black, whichever reads better, and if a colour is too close to the text for comfort the background is nudged until the text reaches a 7:1 contrast ratio (WCAG AAA). Set it with `color_mode: holiday` on the card, or choose **Card colour** when adding a card from *Dashboard cards*. A holiday without a colour of its own keeps the system colour.
+- **Fixed: a full-width card in a whole-dashboard section covered only half of it.** A section that spans two columns has a grid twice as wide, so a card sized as 12 columns filled half of it. Full width now means "full", which fills the row in any section.
+- The panel now says when a new section will push the others over (it takes a column of its own), and that a whole-dashboard section sits above or below them.
+
 ## 0.12.0
 
 - **Remove a card from the admin panel.** *Dashboard cards* now lists every Seasonal Hub card on your dashboards (which dashboard, view and section) with a **Remove** button that asks once. The dashboard is saved first and **Undo the last change** puts it back, for a removal as well as an add. A card edited or moved since the list was made is never removed by mistake, and a section that held only that card (and was made by this app) goes with it. Cards inside stacks are not listed.
