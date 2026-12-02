@@ -28,7 +28,7 @@ jobs:
           fi
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
-      - run: bun test
+      - run: bun run test
       - run: bun run build
       # Not a hard check: whether `bun build --minify` writes byte-identical output on every OS has not been
       # confirmed (the committed file is built on the maintainer's machine). So CI builds on Linux, uploads the
