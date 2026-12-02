@@ -42,7 +42,9 @@ The app changes a dashboard only when an admin presses Add. It saves the dashboa
 
 ## Good to know
 
-- Only Home Assistant **admins** can run a holiday from a card. The panel itself is admin-only.
+- Who can run a holiday from a card is your choice, in *Main settings → Who can run holidays from a card*: admins only (the default), anyone signed in to Home Assistant, or anyone who knows a password. The panel itself is always admin-only.
+- **The password:** any text, no rules. You can change or remove it in the same section. The app stores only a scrambled key, and the card asks for it once each time the page loads. It keeps guests and kids out, but it is not strong security: anyone on your network who is signed in can try guesses (five wrong tries pause it for a minute). Use admins only for anything that matters.
+- Choosing *Anyone* or *Password* makes the app create a small script, `script.seasonal_hub_run`, because Home Assistant only lets admins fire events. The script only passes the request to the app. Choosing admins only again removes it. Please don't edit it; the app replaces it.
 - Entities named `sensor.seasonal_hub` and `binary_sensor.seasonal_hub_<holiday>_in_season` are created by this app. Home Assistant forgets them when it restarts; the app recreates them within a minute.
 - Your settings and snapshots live in the app's own data folder and are included in Home Assistant backups.
 - The app opens no network port. The panel is reachable only through Home Assistant.

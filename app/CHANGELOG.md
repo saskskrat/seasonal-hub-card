@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.0
+
+- **Choose who can run holidays from a card.** A new section at the bottom of *Main settings* sets it: **Admins only** (what it was), **Anyone signed in to Home Assistant** (good for a tablet or family account), or **Anyone who knows a password**. The panel and every setting stay admin-only.
+- **A simple password, easy to change.** Any password works, with no rules. Set it, change it or remove it in the same section. The app keeps only a scrambled key, never the password. The card asks once per page load, and sends a proof built from the password and a one-time number, so the password never travels or lands in Home Assistant's history. Five wrong tries pause it for a minute. It keeps guests and kids out; it is not strong security.
+- **How it works:** Home Assistant lets only admins fire an event, so when you choose Anyone or Password the app creates a small script, `script.seasonal_hub_run`, that anyone signed in can call. The script only forwards the request to the app, which decides. Going back to Admins only removes the script.
+- Cards show the app's answer ("Wrong password.", "Christmas: activate done") instead of just "sent".
+- Fixed: the hover tooltip no longer overlaps the open ⓘ help panel.
+- The release workflow now runs the same test script as CI.
+
 ## 0.9.0 (release candidate)
 
 - **README rewritten around the app:** a short pitch, a four-step quick start with the real repository address, and an honest list of what has not been checked. The original standalone card's documentation moved to `docs/standalone-card.md`.

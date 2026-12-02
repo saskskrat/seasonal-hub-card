@@ -1,4 +1,7 @@
 import { join } from "node:path";
+import { RUN_SCRIPT } from "../../src/access";
+import { Access, runScriptConfig } from "./access";
+import { handleCommand } from "./commands";
 import { Engine } from "./engine";
 import { HaClient } from "./ha";
 import { publish } from "./publish";
@@ -22,7 +25,7 @@ if (!token) {
 }
 
 const store = new Store(dataDir);
-const COMMANDS = new Set(["activate", "revert", "music"]);
+const access = new Access(dataDir);
 
 const ha: HaClient = new HaClient({
   wsUrl,
@@ -31,11 +34,11 @@ const ha: HaClient = new HaClient({
   log,
   onReady: () => {
     log("connected to Home Assistant");
-    void sync();
+    void ensureScript().then(() => sync());
   },
   onEvent: (type, data) => {
     if (type === "homeassistant_started") void sync();
-    if (type === "seasonal_hub_command") void command(data);
+    if (type === "seasonal_hub_command") void handleCommand({ store, engine, access, publish: () => publish(ha, store, now(), access), log }, data);
   },
 });
 const engine = new Engine(ha, store);
@@ -52,7 +55,10 @@ function sync(): Promise<void> {
       const r = await tick(store, engine, now());
       if (r.activated.length) log(`activated: ${r.activated.join(", ")}`);
       if (r.reverted.length) log(`reverted: ${r.reverted.join(", ")}`);
-      await publish(ha, store, now());
+      // The script is how non-admins reach the app. Keep it present when they may, absent when they may not.
+      const have = ha.states[`script.${RUN_SCRIPT}`] !== undefined;
+      if ((access.mode !== "admin") !== have) await ensureScript();
+      await publish(ha, store, now(), access);
     } catch (e) {
       log(`sync failed: ${String(e)}`);
     } finally {
@@ -62,23 +68,21 @@ function sync(): Promise<void> {
   return syncing;
 }
 
-/**
- * Commands from the cards. A card never says which entities to touch, only which holiday and
- * which of three actions. Everything else comes from the configuration the admin saved here.
- */
-async function command(data: Record<string, unknown>): Promise<void> {
-  const id = typeof data.holiday === "string" ? data.holiday : "";
-  const action = typeof data.action === "string" ? data.action : "";
-  const h = store.effective().holidays.find((x) => x.id === id);
-  if (!h || !h.enabled || !COMMANDS.has(action)) return;
+let scriptError: string | null = null;
+let scriptTriedAt = 0;
+
+/** Makes the script non-admins call (or removes it when only admins may). Tried at most every 5 minutes after a failure. */
+async function ensureScript(): Promise<void> {
+  if (scriptError && Date.now() - scriptTriedAt < 300_000) return;
+  scriptTriedAt = Date.now();
   try {
-    if (action === "activate") await engine.activate(id, { music: h.music_on_activate, manual: true });
-    else if (action === "revert") await engine.revert(id);
-    else await engine.music(id);
+    if (access.mode === "admin") await ha.removeScript(RUN_SCRIPT);
+    else await ha.putScript(RUN_SCRIPT, runScriptConfig());
+    scriptError = null;
   } catch (e) {
-    log(`command ${action} ${id} failed: ${String(e)}`);
+    scriptError = String(e instanceof Error ? e.message : e);
+    log(`script ${RUN_SCRIPT}: ${scriptError}`);
   }
-  await publish(ha, store, now()).catch(() => undefined);
 }
 
 const handler = makeHandler({
@@ -90,7 +94,14 @@ const handler = makeHandler({
   now,
   extraPeers,
   onConfigSaved: sync,
-  onRan: () => publish(ha, store, now()),
+  onRan: () => publish(ha, store, now(), access),
+  access,
+  scriptError: () => scriptError,
+  onAccessSaved: async () => {
+    scriptError = null;
+    await ensureScript();
+    await publish(ha, store, now(), access);
+  },
 });
 
 Bun.serve({

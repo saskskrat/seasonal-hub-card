@@ -22,6 +22,8 @@ interface Ent { entity_id: string; name: string; caps?: LightCaps }
 interface DashInfo { url_path: string | null; title: string }
 interface ViewInfo { index: number; title: string; type: string }
 interface Ambience { snow: boolean; leaves: boolean }
+type AccessMode = "admin" | "anyone" | "password";
+interface AccessReply { mode?: AccessMode; has_password?: boolean; problem?: string | null }
 interface ConfigReply { config: CardConfig; defaults: Settings; inherit: Inherit; ambience?: Ambience; warnings: string[] }
 
 type Child = Node | string | null | undefined | false;
@@ -64,6 +66,10 @@ const S = {
   defaults: emptySettings() as Settings,
   inherit: {} as Inherit,
   ambience: { snow: true, leaves: true } as Ambience,
+  /** Who may run a holiday from a dashboard card. Saved on its own, not with the main settings. */
+  access: { mode: "admin" as AccessMode, has_password: false, problem: null as string | null },
+  accessDraft: "admin" as AccessMode,
+  accessPw: "",
   warnings: [] as string[],
   ents: [] as Ent[],
   editing: null as string | null,
@@ -83,6 +89,55 @@ function say(text: string, kind: "" | "bad" | "warn" = ""): void {
   render();
 }
 
+async function loadAccess(): Promise<void> {
+  const a = await api<AccessReply>("access").catch(() => ({}) as AccessReply);
+  S.access = { mode: a.mode ?? "admin", has_password: a.has_password === true, problem: a.problem ?? null };
+  S.accessDraft = S.access.mode;
+}
+
+async function saveAccess(removePassword = false): Promise<void> {
+  try {
+    const body: Record<string, unknown> = { mode: S.accessDraft };
+    if (S.accessPw) body.password = S.accessPw;
+    if (removePassword) body.remove_password = true;
+    await api<AccessReply>("access", { method: "PUT", body });
+    S.accessPw = "";
+    await loadAccess();
+    say(removePassword ? "Password removed." : "Saved who can run holidays.");
+  } catch (e) {
+    say(e instanceof Error ? e.message : "Could not save.", "bad");
+  }
+}
+
+/** Who may run a holiday from a dashboard card, and the simple password that can guard it. */
+function accessSection(): Node {
+  const radio = (mode: AccessMode, label: string, hint: string): Node =>
+    h("label", { class: "switch" },
+      h("input", { type: "radio", name: "access-mode", checked: S.accessDraft === mode, onchange: () => { S.accessDraft = mode; render(); } }),
+      h("span", {}, label, h("span", { class: "hint" }, ` ${hint}`)));
+  const pwId = "access-password";
+  return h("div", {},
+    h("h2", {}, "Who can run holidays from a card"),
+    h("p", { class: "hint" }, "This is about the buttons and taps on a dashboard card. Settings and this panel are always for admins."),
+    h("div", { role: "radiogroup", "aria-label": "Who can run holidays from a card" },
+      radio("admin", "Admins only", "Others see the card but are told only admins can use it."),
+      radio("anyone", "Anyone signed in to Home Assistant", "Good for a tablet or a family account."),
+      radio("password", "Anyone who knows a password", "A simple password you choose, asked once per page load."),
+    ),
+    S.accessDraft === "password"
+      ? h("div", { class: "row" },
+          h("label", { for: pwId }, S.access.has_password ? "New password (leave empty to keep the current one)" : "Choose a password"),
+          h("input", { id: pwId, type: "password", autocomplete: "new-password", maxlength: "64", value: S.accessPw, oninput: (e: Event) => { S.accessPw = (e.target as HTMLInputElement).value; } }),
+          h("p", { class: "hint" }, "Any password works, no rules. It keeps guests and kids out, not a determined person on your network. Five wrong tries pause it for a minute."))
+      : null,
+    S.access.problem ? h("p", { class: "hint warn", role: "alert" }, `The app could not set this up in Home Assistant: ${S.access.problem}`) : null,
+    h("div", { class: "row" },
+      h("button", { class: "btn primary", onclick: () => void saveAccess() }, "Save access"),
+      S.access.has_password ? h("button", { class: "btn danger", onclick: () => { if (S.accessDraft === "password") S.accessDraft = "admin"; void saveAccess(true); } }, "Remove password") : null,
+    ),
+  );
+}
+
 async function loadAll(): Promise<void> {
   const [st, cf, en] = await Promise.all([
     api<{ connected: boolean; time_zone: string; holidays: PublicHoliday[] }>("state"),
@@ -98,6 +153,7 @@ async function loadAll(): Promise<void> {
   S.ambience = cf.ambience ?? { snow: true, leaves: true };
   S.warnings = cf.warnings;
   S.ents = en.entities;
+  await loadAccess();
   S.dirty = false;
 }
 
@@ -423,6 +479,7 @@ function mainTab(): Node {
       h("label", { class: "switch" }, h("input", { type: "checkbox", checked: S.ambience.leaves, onchange: (e: Event) => { S.ambience.leaves = (e.target as HTMLInputElement).checked; touch(); } }), "Falling leaves in September, October and November"),
     ),
     h("p", { class: "hint" }, "A device set to “Holiday look” gets each holiday's own colour, brightness and effect, so one list of devices dresses every season differently. Open a holiday to change its look."),
+    accessSection(),
   );
 }
 

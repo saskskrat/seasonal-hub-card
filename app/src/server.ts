@@ -5,6 +5,7 @@ import { lightCaps, type LightCaps } from "../../src/looks";
 import { listMaEntries, listPlaylists } from "../../src/music";
 import type { Hass } from "../../src/types";
 import { currentCard, holidayCard, launcherCard } from "../web/cards";
+import type { Access } from "./access";
 import { addCard, listDashboards, listViews, undoAdd } from "./dashboards";
 import type { Engine } from "./engine";
 import { publicView } from "./publish";
@@ -26,6 +27,12 @@ export interface Deps {
   extraPeers?: readonly string[];
   /** Called after the config was saved so the scheduler and the published state catch up. */
   onConfigSaved: () => Promise<void>;
+  /** Who may run a holiday from a dashboard card, and the password if there is one. */
+  access: Access;
+  /** Why the script non-admins call could not be made, or null when it is fine. */
+  scriptError?: () => string | null;
+  /** Called after the access settings changed: makes or removes the script and republishes. */
+  onAccessSaved?: () => Promise<void>;
   /** Called after a run from the panel, to republish the sensors. */
   onRan?: () => Promise<void>;
 }
@@ -49,6 +56,11 @@ function json(status: number, body: unknown): Response {
 
 function fail(status: number, message: string): Response {
   return json(status, { error: message });
+}
+
+/** What the panel may know: the mode and whether a password exists, never the password or its key. */
+function accessView(d: Deps): { mode: string; has_password: boolean; problem: string | null } {
+  return { mode: d.access.mode, has_password: d.access.hasPassword, problem: d.access.mode === "admin" ? null : (d.scriptError?.() ?? null) };
 }
 
 function friendly(id: string, a: Record<string, unknown>): string {
@@ -102,6 +114,14 @@ export function makeHandler(d: Deps): (req: Request, peer: string | null) => Pro
         const saved = d.store.saveConfig(await readBody(req));
         await d.onConfigSaved();
         return json(200, saved);
+      }
+      if (method === "GET" && path === "/api/access") {
+        return json(200, accessView(d));
+      }
+      if (method === "PUT" && path === "/api/access") {
+        d.access.save((await readBody(req)) as Record<string, unknown>);
+        await d.onAccessSaved?.();
+        return json(200, accessView(d));
       }
       if (method === "GET" && path === "/api/dashboards") {
         return json(200, { dashboards: await listDashboards(d.hass) });

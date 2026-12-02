@@ -1,3 +1,4 @@
+import { type AccessMode, deriveKey, MAX_PASSWORD, proofFor, randomHex, RUN_SCRIPT } from "./access";
 import { clip } from "./text";
 import { clear, GestureDetector, h } from "./dom";
 import { isSnowy, OverlayEngine } from "./overlay";
@@ -14,6 +15,8 @@ export const HUB_SENSOR = "sensor.seasonal_hub";
 export const COMMAND_EVENT = "seasonal_hub_command";
 /** Press-and-hold and double-tap timing in milliseconds. Exported so tests can shorten it. */
 export const GESTURE = { holdMs: 500, doubleMs: 300 };
+/** Exported so tests can shorten the wait for the app's answer. */
+export const ANSWER = { ms: 8000 };
 const HOLIDAY_ID = /^[a-z][a-z0-9_]{0,23}$/;
 
 export interface HubHoliday {
@@ -87,6 +90,39 @@ export function readHolidays(hass: Hass | null): HubHoliday[] {
   return out;
 }
 
+export interface HubAccess {
+  mode: AccessMode;
+  salt: string;
+  nonce: string;
+}
+
+/** Who may run a holiday, as the app publishes it. Anything unclear means admins only, the old behaviour. */
+export function readAccess(hass: Hass | null): HubAccess {
+  const raw = hass?.states[HUB_SENSOR]?.attributes.access as Record<string, unknown> | undefined;
+  const mode = raw?.mode === "anyone" || raw?.mode === "password" ? raw.mode : "admin";
+  return { mode, salt: typeof raw?.salt === "string" ? raw.salt : "", nonce: typeof raw?.nonce === "string" ? raw.nonce : "" };
+}
+
+interface Answer {
+  req: string;
+  ok: boolean;
+  message: string;
+  wrong: boolean;
+}
+
+function readAnswers(hass: Hass | null): Answer[] {
+  const raw = hass?.states[HUB_SENSOR]?.attributes.results;
+  if (!Array.isArray(raw)) return [];
+  const out: Answer[] = [];
+  for (const r of raw) {
+    if (typeof r !== "object" || r === null) continue;
+    const o = r as Record<string, unknown>;
+    if (typeof o.req !== "string") continue;
+    out.push({ req: o.req, ok: o.ok === true, message: typeof o.message === "string" ? clip(o.message, 160) : "", wrong: o.wrong === true });
+  }
+  return out;
+}
+
 /** The ambient effect the app says is in season ("snow" or "leaves"), as an overlay id, or null. */
 export function readAmbience(hass: Hass | null): string | null {
   const raw = hass?.states[HUB_SENSOR]?.attributes.ambience;
@@ -156,6 +192,9 @@ button.main:hover .tip,button.main:focus-visible .tip{display:block}
 button.a{all:unset;box-sizing:border-box;cursor:pointer;padding:6px 10px;min-height:32px;border-radius:8px;border:1px solid var(--divider-color,#ccc);font-size:.85rem}
 button.a:focus-visible{outline:3px solid var(--primary-color,#03a9f4)}
 button.a:disabled{opacity:.5;cursor:default}
+.pw{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 2px 0;font-size:.85rem}
+.pw input{font:inherit;padding:6px 8px;border-radius:8px;border:1px solid var(--divider-color,#ccc);background:var(--card-background-color,#fff);color:var(--primary-text-color,#212121);min-height:32px;box-sizing:border-box}
+.pwerr{flex-basis:100%;color:var(--error-color,#db4437)}
 .msg{font-size:.8rem;padding-top:6px;min-height:1em;color:var(--secondary-text-color,#727272)}
 .empty{opacity:.8;font-size:.9rem}
 `;
@@ -172,6 +211,12 @@ export class SeasonalHubAppCard extends HTMLElement {
   private lastSig = "";
   private opened = false;
   private helpOpen = new Set<string>();
+  /** Requests sent through the shared script that wait for the app's answer. */
+  private waiting = new Map<string, (a: Answer) => void>();
+  /** The holiday asking for a password, and what to run once it is typed. */
+  private ask: { id: string; action: CardAction; error: string } | null = null;
+  private keys = new Map<string, string>();
+  private lastAction: CardAction | null = null;
 
   constructor() {
     super();
@@ -187,12 +232,26 @@ export class SeasonalHubAppCard extends HTMLElement {
 
   set hass(v: Hass) {
     this._hass = v;
-    const sig = JSON.stringify(v.states[HUB_SENSOR]?.attributes.holidays ?? null);
+    const acc = readAccess(v);
+    const sig = JSON.stringify([v.states[HUB_SENSOR]?.attributes.holidays ?? null, acc.mode, acc.salt]);
     if (sig !== this.lastSig) {
       this.lastSig = sig;
       this.render();
     }
     this.applyAmbience();
+    this.settle();
+  }
+
+  /** Hands the app's answers to the requests that are waiting for them. */
+  private settle(): void {
+    if (this.waiting.size === 0) return;
+    for (const a of readAnswers(this._hass)) {
+      const done = this.waiting.get(a.req);
+      if (done) {
+        this.waiting.delete(a.req);
+        done(a);
+      }
+    }
   }
 
   /** Switches the page's seasonal snow or leaves on or off to match what the app publishes. */
@@ -249,15 +308,77 @@ export class SeasonalHubAppCard extends HTMLElement {
     this.say(res === "reduced-motion" ? "Animations are off (reduced motion is enabled)." : `${hol.emoji} ${hol.name} easter egg!`);
   }
 
-  private async send(hol: HubHoliday, action: Command): Promise<void> {
-    if (!this._hass) return this.say("Home Assistant is not ready yet.");
+  /** Sends one command. Resolves true when it went through, false when it did not (the card says why). */
+  private async send(hol: HubHoliday, action: Command): Promise<boolean> {
+    if (!this._hass) {
+      this.say("Home Assistant is not ready yet.");
+      return false;
+    }
+    const acc = readAccess(this._hass);
+    if (acc.mode !== "admin") return this.sendShared(hol, action, acc);
     try {
       await this._hass.callWS({ type: "fire_event", event_type: COMMAND_EVENT, event_data: { holiday: hol.id, action } });
       this.say(`${hol.name}: ${action} sent. The app will report back in a moment.`);
+      return true;
     } catch (e) {
       const m = e instanceof Error ? e.message : (e as { message?: unknown } | null)?.message;
       this.say(`${hol.name}: could not send (${clip(String(m ?? "unknown error"), 100)}). Only Home Assistant admins can run holidays.`);
+      return false;
     }
+  }
+
+  /** The key lives in memory only: a page reload asks for the password again. Nothing is written to the browser. */
+  private storedKey(salt: string): string {
+    return this.keys.get(salt) ?? "";
+  }
+
+  private forgetKey(salt: string): void {
+    this.keys.delete(salt);
+  }
+
+  /** The shared way in, for anyone allowed to run holidays: one script call, then wait for the app's answer. */
+  private async sendShared(hol: HubHoliday, action: Command, acc: HubAccess): Promise<boolean> {
+    const hass = this._hass as Hass;
+    let proof = "";
+    if (acc.mode === "password") {
+      const key = this.storedKey(acc.salt);
+      if (!key || !acc.nonce) {
+        this.say(`${hol.name}: type the password to continue.`);
+        return false;
+      }
+      proof = proofFor(key, acc.nonce, hol.id, action);
+    }
+    const req = randomHex(8);
+    const answer = new Promise<Answer | null>((resolve) => {
+      const timer = setTimeout(() => {
+        this.waiting.delete(req);
+        resolve(null);
+      }, ANSWER.ms);
+      this.waiting.set(req, (a) => {
+        clearTimeout(timer);
+        resolve(a);
+      });
+    });
+    try {
+      await hass.callService("script", RUN_SCRIPT, { holiday: hol.id, action, nonce: acc.nonce, proof, req });
+    } catch (e) {
+      this.waiting.delete(req);
+      const m = e instanceof Error ? e.message : (e as { message?: unknown } | null)?.message;
+      this.say(`${hol.name}: could not send (${clip(String(m ?? "unknown error"), 100)}). Ask an admin to open the Seasonal Hub panel once.`);
+      return false;
+    }
+    const a = await answer;
+    if (!a) {
+      this.say(`${hol.name}: the app did not answer. Check that it is running.`);
+      return false;
+    }
+    if (a.wrong) {
+      this.forgetKey(acc.salt);
+      this.ask = { id: hol.id, action: this.lastAction ?? { action }, error: a.message };
+      this.render();
+    }
+    this.say(`${hol.name}: ${a.message || (a.ok ? `${action} done.` : "it did not work.")}`);
+    return a.ok;
   }
 
   private say(text: string): void {
@@ -275,9 +396,9 @@ export class SeasonalHubAppCard extends HTMLElement {
     return h(
       "span",
       { class: "acts" },
-      b("Activate", () => void this.send(hol, "activate"), `Activate ${hol.name}`),
-      b("Revert", () => void this.send(hol, "revert"), `Put things back after ${hol.name}`),
-      hol.has_music ? b("♪", () => void this.send(hol, "music"), `Play ${hol.name} music`) : null,
+      b("Activate", () => this.run({ action: "activate" }, hol), `Activate ${hol.name}`),
+      b("Revert", () => this.run({ action: "revert" }, hol), `Put things back after ${hol.name}`),
+      hol.has_music ? b("♪", () => this.run({ action: "music" }, hol), `Play ${hol.name} music`) : null,
       b("✨", () => this.egg(hol), `${hol.name} easter egg`),
     );
   }
@@ -306,12 +427,21 @@ export class SeasonalHubAppCard extends HTMLElement {
   }
 
   private run(a: CardAction, hol: HubHoliday): void {
+    this.lastAction = a;
+    const acc = readAccess(this._hass);
+    const sends = a.action !== "egg" && a.action !== "navigate" && a.action !== "none";
+    if (sends && acc.mode === "password" && !this.storedKey(acc.salt)) {
+      // Add the form beside the pressed button instead of redrawing it: a redraw mid-press makes a stray tap.
+      this.ask = { id: hol.id, action: a, error: "" };
+      const item = [...this.root.querySelectorAll(".item")].find((x) => x.getAttribute("data-id") === hol.id);
+      if (item && !item.querySelector(".pw")) item.querySelector(".tile")?.after(this.passwordForm(hol));
+      return;
+    }
     switch (a.action) {
       case "toggle": return void this.send(hol, hol.active ? "revert" : "activate");
       case "activate-music":
         return void (async () => {
-          await this.send(hol, "activate");
-          if (hol.has_music) await this.send(hol, "music");
+          if ((await this.send(hol, "activate")) && hol.has_music) await this.send(hol, "music");
         })();
       case "activate":
       case "revert": return void this.send(hol, a.action);
@@ -378,6 +508,35 @@ export class SeasonalHubAppCard extends HTMLElement {
     return ["How this card works.", part("Tap", a.tap), part("Press and hold", a.hold), part("Double-tap", a.double)].filter((x): x is string => x !== null).join(" ");
   }
 
+  /** Asks for the shared password. The password itself is never kept: only the key worked out from it, in memory. */
+  private passwordForm(hol: HubHoliday): HTMLElement {
+    const input = h("input", { type: "password", maxlength: String(MAX_PASSWORD), autocomplete: "off", "aria-label": `Password for ${hol.name}`, "aria-describedby": "pwerr" });
+    const cancel = h("button", { class: "a", type: "button" }, "Cancel");
+    cancel.addEventListener("click", () => {
+      this.ask = null;
+      this.render();
+    });
+    const form = h("form", { class: "pw" },
+      h("label", {}, "Password ", input),
+      h("button", { class: "a", type: "submit" }, "Go"),
+      cancel,
+      h("div", { class: "pwerr", id: "pwerr", role: "alert", text: this.ask?.error ?? "" }),
+    );
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const ask = this.ask;
+      const acc = readAccess(this._hass);
+      if (!ask || !input.value) return;
+      const key = deriveKey(input.value, acc.salt);
+      this.keys.set(acc.salt, key);
+      input.value = "";
+      this.ask = null;
+      this.render();
+      this.run(ask.action, hol);
+    });
+    return form;
+  }
+
   private row(hol: HubHoliday): HTMLElement {
     const open = this.helpOpen.has(hol.id);
     const helpId = `help-${hol.id}`;
@@ -388,8 +547,9 @@ export class SeasonalHubAppCard extends HTMLElement {
       this.render();
     });
     const accent = ACCENT[hol.id];
-    return h("div", { class: open ? "item open" : "item", style: accent ? `--accent:${accent}` : undefined },
+    return h("div", { class: open ? "item open" : "item", "data-id": hol.id, style: accent ? `--accent:${accent}` : undefined },
       h("div", { class: "tile" }, this.mainTarget(hol), info),
+      this.ask?.id === hol.id ? this.passwordForm(hol) : null,
       open ? h("div", { class: "help", id: helpId }, h("p", { text: this.helpText(hol) }), this.buttons(hol)) : null,
     );
   }

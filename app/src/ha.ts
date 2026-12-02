@@ -222,6 +222,22 @@ export class HaClient implements Hass {
     if (!res.ok) throw new Error(`state update for ${entityId} failed (${res.status})`);
   }
 
+  /** Creates or replaces a script (the same call the HA script editor makes). */
+  async putScript(id: string, config: Record<string, unknown>): Promise<void> {
+    const res = await this.doFetch(`${this.o.restUrl}/config/script/config/${id}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${this.o.token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(config),
+    });
+    if (!res.ok) throw new Error(`could not save script ${id} (${res.status})`);
+  }
+
+  /** Removes a script. A script that is already gone is fine. */
+  async removeScript(id: string): Promise<void> {
+    const res = await this.doFetch(`${this.o.restUrl}/config/script/config/${id}`, { method: "DELETE", headers: { Authorization: `Bearer ${this.o.token}` } });
+    if (!res.ok && res.status !== 404) throw new Error(`could not remove script ${id} (${res.status})`);
+  }
+
   get timeZone(): string {
     const tz = this.config.time_zone;
     return typeof tz === "string" && tz ? tz : "UTC";

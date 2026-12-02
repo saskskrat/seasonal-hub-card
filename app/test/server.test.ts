@@ -3,6 +3,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Engine } from "../src/engine";
+import { Access } from "../src/access";
 import { INGRESS_PEER, makeHandler } from "../src/server";
 import { Store } from "../src/store";
 import { FakeHass, tmpDir, xmas } from "./helpers";
@@ -18,6 +19,8 @@ function setup() {
   writeFileSync(join(webDir, "index.html"), "<!doctype html><title>x</title>");
   writeFileSync(join(webDir, "app.js"), "console.log(1)");
   let saved = 0;
+  let accessSaved = 0;
+  const access = new Access(tmpDir());
   const handler = makeHandler({
     store,
     engine: new Engine(hass, store),
@@ -28,8 +31,12 @@ function setup() {
     onConfigSaved: async () => {
       saved++;
     },
+    access,
+    onAccessSaved: async () => {
+      accessSaved++;
+    },
   });
-  return { store, hass, handler, saved: () => saved };
+  return { store, hass, handler, access, accessSaved: () => accessSaved, saved: () => saved };
 }
 
 const req = (path: string, init: RequestInit = {}): Request => new Request(`http://app${path}`, init);
