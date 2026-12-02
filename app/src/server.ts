@@ -6,7 +6,7 @@ import { listMaEntries, listPlaylists } from "../../src/music";
 import type { Hass } from "../../src/types";
 import { currentCard, holidayCard, launcherCard } from "../web/cards";
 import type { Access } from "./access";
-import { addCard, listDashboards, listViews, undoAdd } from "./dashboards";
+import { addCard, listDashboards, listPlaced, listViews, removeCard, undoAdd } from "./dashboards";
 import type { Engine } from "./engine";
 import { publicView } from "./publish";
 import type { Store } from "./store";
@@ -135,6 +135,13 @@ export function makeHandler(d: Deps): (req: Request, peer: string | null) => Pro
         const card = kind === "current" ? currentCard() : kind === "launcher" ? launcherCard() : d.store.effective().holidays.some((h) => h.id === kind) ? holidayCard(kind) : null;
         if (!card) return fail(404, "unknown card");
         return json(200, await addCard(d.hass, d.dataDir, { path: b.path, view: b.view, card, at: b.at, place: b.place, width: b.width }));
+      }
+      if (method === "GET" && path === "/api/dashboards/cards") {
+        return json(200, { cards: await listPlaced(d.hass) });
+      }
+      if (method === "POST" && path === "/api/dashboards/remove") {
+        const b = (await readBody(req)) as { path?: unknown; view?: unknown; section?: unknown; card?: unknown; fingerprint?: unknown };
+        return json(200, await removeCard(d.hass, d.dataDir, { path: b.path, view: b.view, section: b.section, card: b.card, fingerprint: b.fingerprint }));
       }
       if (method === "POST" && path === "/api/dashboards/undo") {
         const b = (await readBody(req)) as { backup?: unknown };

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.12.0
+
+- **Remove a card from the admin panel.** *Dashboard cards* now lists every Seasonal Hub card on your dashboards (which dashboard, view and section) with a **Remove** button that asks once. The dashboard is saved first and **Undo the last change** puts it back, for a removal as well as an add. A card edited or moved since the list was made is never removed by mistake, and a section that held only that card (and was made by this app) goes with it. Cards inside stacks are not listed.
+
+## 0.11.1
+
+- **Fixed: "Full width" only filled one column on a wide screen.** A card's width is measured inside its section, and a dashboard usually has several sections side by side. There is now a **New section across the whole dashboard** choice in *In*, which makes a section that spans every column of the view with the card full width inside it. The width choices are now named for what they are: a share of the section.
+
 ## 0.11.0
 
 - **Choose where a card goes when you add it to a dashboard.** In *Dashboard cards*, pick the position (top or bottom), and in a sections view the section (or a new section of its own) and the width: full width, half, a third or a quarter. Left alone it still goes to the bottom of the last section at the card's own size. At the top of a section the card goes below the section's heading. Other view types have no sections or widths, so only the position is offered there. Undo still puts the dashboard back exactly.

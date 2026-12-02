@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import type { Hass } from "../../src/types";
 
@@ -35,7 +36,13 @@ export interface ViewInfo {
 
 /** Card widths on the 12-column grid of a sections view: a quarter, a third, a half, the whole row. */
 export const WIDTHS: readonly number[] = [3, 4, 6, 12];
-const WIDTH_NAMES: Record<number, string> = { 3: "a quarter wide", 4: "a third wide", 6: "half wide", 12: "full width" };
+const WIDTH_NAMES: Record<number, string> = { 3: "a quarter of the section", 4: "a third of the section", 6: "half the section", 12: "the full width of the section" };
+
+/** How many columns a sections view has across (Home Assistant's default is 4). A section can span them all. */
+function viewColumns(view: Cell): number {
+  const m = view.max_columns;
+  return typeof m === "number" && Number.isInteger(m) && m >= 1 && m <= 4 ? m : 4;
+}
 
 function asPath(p: unknown): string | null {
   if (p === null || p === undefined || p === "") return null;
@@ -143,11 +150,15 @@ export async function addCard(
 
   if (view.type === "sections") {
     const sections = Array.isArray(view.sections) ? (view.sections as Cell[]) : (view.sections = []) as Cell[];
-    if (req.place === "new") {
-      const fresh: Cell = { type: "grid", cards: [card] };
+    if (req.place === "new" || req.place === "wide") {
+      // A "wide" section spans every column of the view; a card's own width only fills its section.
+      const wide = req.place === "wide";
+      const fresh: Cell = wide
+        ? { type: "grid", column_span: viewColumns(view), cards: [blank(req.width) ? { ...card, grid_options: { columns: 12 } } : card] }
+        : { type: "grid", cards: [card] };
       if (at === "top") sections.unshift(fresh);
       else sections.push(fresh);
-      where = "a new section at the " + at;
+      where = (wide ? "a new section across the whole dashboard" : "a new section") + " at the " + at;
     } else {
       if (sections.length === 0) sections.push({ type: "grid", cards: [] });
       const n = blank(req.place) ? sections.length - 1 : req.place;
@@ -164,18 +175,112 @@ export async function addCard(
     where = "the " + at + " of the view";
   }
 
-  const id = `${new Date().toISOString().replace(/[:.]/g, "-")}-${Math.random().toString(36).slice(2, 6)}`;
+  const id = await commit(hass, dataDir, path, before, next);
+  const name = typeof view.title === "string" && view.title ? view.title : "view " + (idx + 1);
+  const size = blank(req.width) ? "" : ", " + WIDTH_NAMES[req.width as number];
+  return { backup: id, message: "Added to \"" + name + "\", " + where + size + "." };
+}
+
+/** Saves the dashboard as it was, then the change, then what Home Assistant now holds (what Undo must find unchanged). */
+async function commit(hass: Hass, dataDir: string, path: string | null, before: Cfg, next: Cfg): Promise<string> {
+  const id = new Date().toISOString().replace(/[:.]/g, "-") + "-" + Math.random().toString(36).slice(2, 6);
   const dir = join(dataDir, "dashboard-backups");
   mkdirSync(dir, { recursive: true });
   writeBackup(dir, id, { path, before, after: null, at: new Date().toISOString() });
   await saveConfig(hass, path, next);
-  // What Home Assistant now holds is what Undo must find unchanged.
   const after = await getConfig(hass, path);
   writeBackup(dir, id, { path, before, after, at: new Date().toISOString() });
   prune(dir);
-  const name = typeof view.title === "string" && view.title ? view.title : "view " + (idx + 1);
-  const size = blank(req.width) ? "" : ", " + WIDTH_NAMES[req.width as number];
-  return { backup: id, message: "Added to \"" + name + "\", " + where + size + "." };
+  return id;
+}
+
+const CARD_TYPE = "custom:seasonal-hub-app-card";
+const fingerprint = (card: Cell): string => createHash("sha256").update(JSON.stringify(card)).digest("hex").slice(0, 24);
+
+export interface PlacedCard {
+  path: string | null;
+  dashboard: string;
+  view: number;
+  view_title: string;
+  /** Index of the section, or null when the card sits directly in the view. */
+  section: number | null;
+  section_title: string | null;
+  card: number;
+  kind: string;
+  /** Identifies this exact card, so a card edited since the list was made is never removed by mistake. */
+  fingerprint: string;
+}
+
+function kindOf(c: Cell): string {
+  if (c.current === true) return "This season (dynamic card)";
+  if (typeof c.holiday === "string") return "Holiday card: " + c.holiday.slice(0, 24) + " (v1, older method)";
+  return "Launcher card";
+}
+
+/** Every Seasonal Hub card that sits at the top of a section or a view, across all dashboards the app may change. */
+export async function listPlaced(hass: Hass): Promise<PlacedCard[]> {
+  const out: PlacedCard[] = [];
+  for (const d of await listDashboards(hass)) {
+    let cfg: Cfg;
+    try {
+      cfg = await getConfig(hass, d.url_path);
+    } catch {
+      continue; // a dashboard with no saved layout has no cards to list
+    }
+    (cfg.views ?? []).forEach((v, vi) => {
+      const view_title = typeof v.title === "string" && v.title ? v.title : typeof v.path === "string" ? v.path : "View " + (vi + 1);
+      const base = { path: d.url_path, dashboard: d.title, view: vi, view_title };
+      const take = (cards: unknown, section: number | null, section_title: string | null): void => {
+        if (!Array.isArray(cards)) return;
+        (cards as Cell[]).forEach((c, ci) => {
+          if (c && c.type === CARD_TYPE) out.push({ ...base, section, section_title, card: ci, kind: kindOf(c), fingerprint: fingerprint(c) });
+        });
+      };
+      take(v.cards, null, null);
+      if (Array.isArray(v.sections)) (v.sections as Cell[]).forEach((s, si) => take(s.cards, si, sectionTitle(s, si)));
+    });
+  }
+  return out;
+}
+
+/** Removes one card. Refuses if the card at that spot is no longer the one that was listed. */
+export async function removeCard(
+  hass: Hass,
+  dataDir: string,
+  req: { path: unknown; view: unknown; section: unknown; card: unknown; fingerprint: unknown },
+): Promise<AddResult> {
+  const path = asPath(req.path);
+  const before = await getConfig(hass, path);
+  const next = JSON.parse(JSON.stringify(before)) as Cfg;
+  const view = typeof req.view === "number" && Number.isInteger(req.view) ? next.views?.[req.view] : undefined;
+  if (!view) throw new Error("That view does not exist any more. Refresh the list.");
+  const ci = req.card;
+  if (typeof ci !== "number" || !Number.isInteger(ci) || ci < 0) throw new Error("That card is not there any more. Refresh the list.");
+  const secIdx = req.section;
+  let list: Cell[] | undefined;
+  let section: Cell | undefined;
+  if (secIdx === null || secIdx === undefined) list = Array.isArray(view.cards) ? (view.cards as Cell[]) : undefined;
+  else {
+    section = typeof secIdx === "number" && Number.isInteger(secIdx) && Array.isArray(view.sections) ? ((view.sections as Cell[])[secIdx]) : undefined;
+    list = section && Array.isArray(section.cards) ? (section.cards as Cell[]) : undefined;
+  }
+  const card = list?.[ci];
+  if (!list || !card || card.type !== CARD_TYPE || typeof req.fingerprint !== "string" || fingerprint(card) !== req.fingerprint) {
+    throw new Error("That card was changed or moved since the list was made, so I did not remove anything. Refresh the list.");
+  }
+  list.splice(ci, 1);
+  // A section that held only this card and looks app-made (nothing but a type, columns and the card) goes with it.
+  let sectionGone = false;
+  if (section && list.length === 0 && Array.isArray(view.sections)) {
+    const extra = Object.keys(section).filter((k) => !["type", "cards", "column_span"].includes(k));
+    if (extra.length === 0) {
+      (view.sections as Cell[]).splice(secIdx as number, 1);
+      sectionGone = true;
+    }
+  }
+  const id = await commit(hass, dataDir, path, before, next);
+  const name = typeof view.title === "string" && view.title ? view.title : "that view";
+  return { backup: id, message: "Removed from \"" + name + "\"" + (sectionGone ? " along with its now-empty section" : "") + "." };
 }
 
 export async function undoAdd(hass: Hass, dataDir: string, id: unknown): Promise<string> {
