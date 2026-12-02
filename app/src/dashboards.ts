@@ -21,11 +21,21 @@ export interface DashboardInfo {
   url_path: string | null;
   title: string;
 }
+export interface SectionInfo {
+  index: number;
+  title: string;
+}
 export interface ViewInfo {
   index: number;
   title: string;
   type: string;
+  /** Only for a sections view: where a card can go. */
+  sections?: SectionInfo[];
 }
+
+/** Card widths on the 12-column grid of a sections view: a quarter, a third, a half, the whole row. */
+export const WIDTHS: readonly number[] = [3, 4, 6, 12];
+const WIDTH_NAMES: Record<number, string> = { 3: "a quarter wide", 4: "a third wide", 6: "half wide", 12: "full width" };
 
 function asPath(p: unknown): string | null {
   if (p === null || p === undefined || p === "") return null;
@@ -65,11 +75,30 @@ export async function listDashboards(hass: Hass): Promise<DashboardInfo[]> {
 
 export async function listViews(hass: Hass, path: unknown): Promise<ViewInfo[]> {
   const cfg = await getConfig(hass, asPath(path));
-  return (cfg.views ?? []).map((v, i) => ({
-    index: i,
-    title: typeof v.title === "string" && v.title ? v.title : typeof v.path === "string" ? v.path : `View ${i + 1}`,
-    type: typeof v.type === "string" ? v.type : "masonry",
-  }));
+  return (cfg.views ?? []).map((v, i) => {
+    const type = typeof v.type === "string" ? v.type : "masonry";
+    const info: ViewInfo = {
+      index: i,
+      title: typeof v.title === "string" && v.title ? v.title : typeof v.path === "string" ? v.path : "View " + (i + 1),
+      type,
+    };
+    if (type === "sections") info.sections = (Array.isArray(v.sections) ? (v.sections as Cell[]) : []).map((s, n) => ({ index: n, title: sectionTitle(s, n) }));
+    return info;
+  });
+}
+
+/** A section is named by its first heading card, the way Home Assistant's own editor shows it. */
+function sectionTitle(s: Cell, n: number): string {
+  const cards = Array.isArray(s.cards) ? (s.cards as Cell[]) : [];
+  const head = cards.find((c) => c.type === "heading" && typeof c.heading === "string" && c.heading);
+  return "Section " + (n + 1) + (head ? ": " + String(head.heading).slice(0, 40) : "");
+}
+
+/** Puts a card at the top of a list of cards (below a leading heading, so it never sits above a section's title) or at the bottom. */
+function insert(list: Cell[], card: Cell, at: "top" | "bottom"): void {
+  if (at === "bottom") return void list.push(card);
+  const first = list[0];
+  list.splice(first && first.type === "heading" ? 1 : 0, 0, card);
 }
 
 function cellsOf(view: Cell): Cell[] {
@@ -90,7 +119,11 @@ export interface AddResult {
   message: string;
 }
 
-export async function addCard(hass: Hass, dataDir: string, req: { path: unknown; view: unknown; card: Cell }): Promise<AddResult> {
+export async function addCard(
+  hass: Hass,
+  dataDir: string,
+  req: { path: unknown; view: unknown; card: Cell; at?: unknown; place?: unknown; width?: unknown },
+): Promise<AddResult> {
   const path = asPath(req.path);
   const idx = typeof req.view === "number" && Number.isInteger(req.view) ? req.view : -1;
   const before = await getConfig(hass, path);
@@ -100,15 +133,35 @@ export async function addCard(hass: Hass, dataDir: string, req: { path: unknown;
   if (view.type === "panel") throw new Error('That view is a "panel" view, which shows a single card. Pick another view.');
   if (cellsOf(view).some((c) => sameCard(c, req.card))) throw new Error("That card is already in this view.");
 
+  if (req.at !== undefined && req.at !== null && req.at !== "top" && req.at !== "bottom") throw new Error("position must be top or bottom");
+  const at: "top" | "bottom" = req.at === "top" ? "top" : "bottom";
+  const blank = (x: unknown): boolean => x === undefined || x === null || x === "";
+  if (!blank(req.width) && !WIDTHS.includes(req.width as number)) throw new Error("width must be 3, 4, 6 or 12");
+  if (!blank(req.width) && view.type !== "sections") throw new Error("Width can only be chosen in a sections view. Other views lay cards out by themselves.");
+  const card: Cell = blank(req.width) ? req.card : { ...req.card, grid_options: { columns: req.width } };
+  let where: string;
+
   if (view.type === "sections") {
     const sections = Array.isArray(view.sections) ? (view.sections as Cell[]) : (view.sections = []) as Cell[];
-    if (sections.length === 0) sections.push({ type: "grid", cards: [] });
-    const last = sections[sections.length - 1] as Cell;
-    if (!Array.isArray(last.cards)) last.cards = [];
-    (last.cards as Cell[]).push(req.card);
+    if (req.place === "new") {
+      const fresh: Cell = { type: "grid", cards: [card] };
+      if (at === "top") sections.unshift(fresh);
+      else sections.push(fresh);
+      where = "a new section at the " + at;
+    } else {
+      if (sections.length === 0) sections.push({ type: "grid", cards: [] });
+      const n = blank(req.place) ? sections.length - 1 : req.place;
+      if (typeof n !== "number" || !Number.isInteger(n) || n < 0 || n >= sections.length) throw new Error("That section does not exist any more. Reload the list.");
+      const target = sections[n] as Cell;
+      if (!Array.isArray(target.cards)) target.cards = [];
+      insert(target.cards as Cell[], card, at);
+      where = "the " + at + " of " + sectionTitle(target, n).toLowerCase();
+    }
   } else {
+    if (!blank(req.place)) throw new Error("Only a sections view has sections to choose from.");
     if (!Array.isArray(view.cards)) view.cards = [];
-    (view.cards as Cell[]).push(req.card);
+    insert(view.cards as Cell[], card, at);
+    where = "the " + at + " of the view";
   }
 
   const id = `${new Date().toISOString().replace(/[:.]/g, "-")}-${Math.random().toString(36).slice(2, 6)}`;
@@ -120,7 +173,9 @@ export async function addCard(hass: Hass, dataDir: string, req: { path: unknown;
   const after = await getConfig(hass, path);
   writeBackup(dir, id, { path, before, after, at: new Date().toISOString() });
   prune(dir);
-  return { backup: id, message: `Added to "${typeof view.title === "string" && view.title ? view.title : `view ${idx + 1}`}".` };
+  const name = typeof view.title === "string" && view.title ? view.title : "view " + (idx + 1);
+  const size = blank(req.width) ? "" : ", " + WIDTH_NAMES[req.width as number];
+  return { backup: id, message: "Added to \"" + name + "\", " + where + size + "." };
 }
 
 export async function undoAdd(hass: Hass, dataDir: string, id: unknown): Promise<string> {

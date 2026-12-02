@@ -15,7 +15,7 @@ const hol = (id: string, name: string, over: Record<string, unknown> = {}) => ({
 let cfg: Record<string, unknown>;
 let access = { mode: "admin", has_password: false, problem: null as string | null };
 let accessPuts: Array<Record<string, unknown>> = [];
-let added: Array<{ path: string | null; view: number; card: string }> = [];
+let added: Array<{ path: string | null; view: number; card: string; at?: string; place?: number | string; width?: number }> = [];
 
 function install(): void {
   (globalThis as unknown as { fetch: unknown }).fetch = async (url: string, init?: RequestInit): Promise<Response> => {
@@ -40,7 +40,7 @@ function install(): void {
       return body(access);
     }
     if (u.endsWith("api/dashboards")) return body({ dashboards: [{ url_path: null, title: "Overview" }, { url_path: "johnhub", title: "JohnHub" }, { url_path: "tablet", title: "Tablet" }] });
-    if (u.includes("api/dashboards/views")) return body({ views: [{ index: 0, title: "Home", type: "sections" }, { index: 1, title: "Kiosk", type: "panel" }] });
+    if (u.includes("api/dashboards/views")) return body({ views: [{ index: 0, title: "Home", type: "sections", sections: [{ index: 0, title: "Section 1: Lights" }, { index: 1, title: "Section 2" }] }, { index: 1, title: "Kiosk", type: "panel" }, { index: 2, title: "Old", type: "masonry" }] });
     if (u.endsWith("api/dashboards/add")) { added.push(JSON.parse(String(init?.body))); return body({ backup: "2026-11-29T10-00-00-000Z-abcd", message: 'Added to "Home".' }); }
     if (u.endsWith("api/dashboards/undo")) return body({ message: "Undone: the dashboard is back as it was." });
     if (u.endsWith("api/entities")) return body({ entities: [{ entity_id: "light.tree", name: "Tree", caps: { colour: true, dimmable: true, effects: ["Aurora", "Christmas"] } }, { entity_id: "scene.christmas_tree", name: "Christmas Tree" }, { entity_id: "media_player.kitchen", name: "Kitchen" }] });
@@ -217,7 +217,7 @@ describe("V3 add a card to a dashboard from the panel", () => {
     expect(root.textContent).toContain("Add to a dashboard");
     click(root, "Add to the dashboard above");
     await new Promise((r) => setTimeout(r, 20));
-    expect(added).toEqual([{ path: null, view: 0, card: "current" }]);
+    expect(added).toEqual([{ path: null, view: 0, card: "current", at: "bottom" }]);
     expect(root.textContent).toContain('Added to "Home".');
     click(root, "Undo the last add");
     await new Promise((r) => setTimeout(r, 20));
@@ -359,5 +359,61 @@ describe("X4 who can run holidays", () => {
   test("the choices are in a labelled group for screen readers", async () => {
     const root = await mount();
     expect(root.querySelector('[role="radiogroup"]')?.getAttribute("aria-label")).toBe("Who can run holidays from a card");
+  });
+});
+
+describe("X5 choosing where the card goes and how wide", () => {
+  const pick = (root: HTMLElement, id: string, value: string): void => {
+    const s = root.querySelector("#" + id) as HTMLSelectElement;
+    s.value = value;
+    s.dispatchEvent(new Event("change"));
+  };
+  const opens = async (): Promise<HTMLElement> => {
+    const root = await mount();
+    click(root, "Dashboard cards");
+    await new Promise((r) => setTimeout(r, 30));
+    return root;
+  };
+
+  test("a sections view offers position, section and width, with the old behaviour as the default", async () => {
+    const root = await opens();
+    const labels = (id: string): string[] => [...root.querySelectorAll("#" + id + " option")].map((o) => o.textContent ?? "");
+    expect(labels("place-at")).toEqual(["Bottom", "Top"]);
+    expect(labels("place-where")).toEqual(["The last section", "Section 1: Lights", "Section 2", "A new section of its own"]);
+    expect(labels("place-width")).toEqual(["The card's own size (half)", "Full width", "Half", "A third", "A quarter"]);
+    expect((root.querySelector("#place-at") as HTMLSelectElement).value).toBe("bottom");
+  });
+
+  test("the choices are sent with Add", async () => {
+    const root = await opens();
+    pick(root, "place-at", "top");
+    pick(root, "place-where", "1");
+    pick(root, "place-width", "12");
+    click(root, "Add to the dashboard above");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(added).toEqual([{ path: null, view: 0, card: "current", at: "top", place: 1, width: 12 }]);
+  });
+
+  test("a new section is sent as new", async () => {
+    const root = await opens();
+    pick(root, "place-where", "new");
+    click(root, "Add to the dashboard above");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(added[0]).toEqual({ path: null, view: 0, card: "current", at: "bottom", place: "new" });
+  });
+
+  test("a view that lays cards out by itself offers position only, and says why", async () => {
+    const root = await opens();
+    pick(root, "place-width", "6");
+    const view = [...root.querySelectorAll("select")].find((s) => [...s.options].some((o) => o.textContent === "Old")) as HTMLSelectElement;
+    view.value = "2";
+    view.dispatchEvent(new Event("change"));
+    expect(root.querySelector("#place-at")).not.toBeNull();
+    expect(root.querySelector("#place-where")).toBeNull();
+    expect(root.querySelector("#place-width")).toBeNull();
+    expect(root.textContent).toContain("lays its cards out by itself");
+    click(root, "Add to the dashboard above");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(added[0]).toEqual({ path: null, view: 2, card: "current", at: "bottom" });
   });
 });
