@@ -4,20 +4,40 @@ export interface BuiltinHoliday {
   id: string;
   name: string;
   emoji: string;
+  /** The holiday's own colour (#rrggbb): its icon circle, and the card background in holiday colour mode. */
+  color: string;
   window: WindowSpec;
 }
 
 export const BUILTIN_HOLIDAYS: readonly BuiltinHoliday[] = [
-  { id: "halloween", name: "Halloween", emoji: "🎃", window: { type: "fixed", start: "10-01", end: "10-31" } },
-  { id: "christmas", name: "Christmas", emoji: "🎄", window: { type: "fixed", start: "12-01", end: "12-26" } },
-  { id: "valentines", name: "Valentine's Day", emoji: "💘", window: { type: "fixed", start: "02-07", end: "02-14" } },
-  { id: "stpatricks", name: "St. Patrick's Day", emoji: "☘️", window: { type: "fixed", start: "03-10", end: "03-17" } },
-  { id: "easter", name: "Easter", emoji: "🐰", window: { type: "easter", before: 7, after: 1 } },
-  { id: "canadaday", name: "Canada Day", emoji: "🍁", window: { type: "fixed", start: "06-24", end: "07-01" } },
-  { id: "thanksgiving", name: "Thanksgiving (Canada)", emoji: "🦃", window: { type: "thanksgiving_ca", before: 7, after: 0 } },
+  { id: "halloween", name: "Halloween", emoji: "🎃", color: "#fb8c00", window: { type: "fixed", start: "10-01", end: "10-31" } },
+  { id: "christmas", name: "Christmas", emoji: "🎄", color: "#e53935", window: { type: "fixed", start: "12-01", end: "12-26" } },
+  { id: "valentines", name: "Valentine's Day", emoji: "💘", color: "#ec407a", window: { type: "fixed", start: "02-07", end: "02-14" } },
+  { id: "stpatricks", name: "St. Patrick's Day", emoji: "☘️", color: "#43a047", window: { type: "fixed", start: "03-10", end: "03-17" } },
+  { id: "easter", name: "Easter", emoji: "🐰", color: "#ab47bc", window: { type: "easter", before: 7, after: 1 } },
+  { id: "canadaday", name: "Canada Day", emoji: "🍁", color: "#e53935", window: { type: "fixed", start: "06-24", end: "07-01" } },
+  { id: "thanksgiving", name: "Thanksgiving (Canada)", emoji: "🦃", color: "#a1662f", window: { type: "thanksgiving_ca", before: 7, after: 0 } },
 ];
 
 export const BUILTIN_IDS: ReadonlySet<string> = new Set(BUILTIN_HOLIDAYS.map((h) => h.id));
+
+/** What a colour must look like to be accepted anywhere: six hex digits, nothing else. */
+export const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+/** Festive colours handed out to holidays that have none of their own, so no holiday is ever colourless. */
+const PALETTE: readonly string[] = ["#3949ab", "#00897b", "#d81b60", "#6d4c41", "#039be5", "#7cb342", "#f4511e", "#5e35b1"];
+
+/**
+ * The default colour of a holiday: its own for a built-in one, and for any other a colour picked from the
+ * palette by its id, so the same holiday always gets the same colour and different ones usually differ.
+ */
+export function defaultColor(id: string): string {
+  const b = BUILTIN_HOLIDAYS.find((x) => x.id === id);
+  if (b) return b.color;
+  let n = 0;
+  for (let i = 0; i < id.length; i++) n = (n * 31 + id.charCodeAt(i)) >>> 0;
+  return PALETTE[n % PALETTE.length] as string;
+}
 
 const DAY = 86_400_000;
 

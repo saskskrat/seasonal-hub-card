@@ -1,6 +1,7 @@
 import type { Behavior, CardConfig, DeviceCfg, HolidayCfg, PlaylistCfg, RevertCfg, SpeakerCfg } from "../../src/types";
 import { builtinLookFor, holidayLook, pickEffect, resolveDevice, suggestScenes, type LightCaps } from "../../src/looks";
 import { emptySettings, inherits, type Inherit, type Section, type Settings } from "../src/layers";
+import { COLOR_RE, defaultColor } from "../../src/holidays";
 import { allSnippets } from "./cards";
 
 /** Admin panel. Every string goes into the page through textContent, never innerHTML. */
@@ -512,7 +513,7 @@ function holidaysTab(): Node {
     const id = name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").replace(/^[0-9_]+/, "").slice(0, 20) || "custom";
     if (S.cfg.holidays.some((x) => x.id === id)) return say("A holiday with that id already exists.", "bad");
     S.cfg.holidays.push({
-      id, name, emoji: "🎉", builtin: false, enabled: true,
+      id, name, emoji: "🎉", color: defaultColor(id), builtin: false, enabled: true,
       window: { type: "fixed", start: "06-01", end: "06-02" },
       devices: [], speakers: [], music_on_activate: false, revert: { mode: "snapshot", stop_music: true },
     });
@@ -579,6 +580,11 @@ function editor(hd: HolidayCfg): Node {
     h("div", { class: "row" },
       h("label", { class: "switch" }, h("input", { type: "checkbox", checked: hd.enabled, onchange: (e: Event) => { hd.enabled = (e.target as HTMLInputElement).checked; touch(); } }), "Enabled (the house changes by itself during the season)"),
     ),
+    h("div", { class: "row" },
+      h("label", { for: "holiday-colour" }, "Colour"),
+      h("input", { id: "holiday-colour", type: "color", value: COLOR_RE.test(hd.color) ? hd.color : defaultColor(hd.id), onchange: (e: Event) => { hd.color = (e.target as HTMLInputElement).value; touch(); } }),
+      h("button", { class: "btn", onclick: () => { hd.color = defaultColor(hd.id); touch(); } }, "Reset to the default colour"),
+      h("span", { class: "sub" }, "Used for the icon circle on the card, and as its background in holiday colour mode (text stays easy to read).")),
     !hd.builtin ? h("div", { class: "row" }, h("label", {}, "Name and icon"),
       h("input", { type: "text", value: hd.name, onchange: (e: Event) => { hd.name = (e.target as HTMLInputElement).value.trim() || hd.name; touch(); } }),
       h("input", { type: "text", value: hd.emoji, size: 4, onchange: (e: Event) => { hd.emoji = (e.target as HTMLInputElement).value.trim() || hd.emoji; touch(); } })) : null,

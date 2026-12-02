@@ -1,4 +1,4 @@
-import { BUILTIN_HOLIDAYS, BUILTIN_IDS, parseMD } from "./holidays";
+import { BUILTIN_HOLIDAYS, BUILTIN_IDS, COLOR_RE, defaultColor, parseMD } from "./holidays";
 import type {
   Behavior,
   CardConfig,
@@ -238,6 +238,7 @@ function normHoliday(raw: unknown, warn: (m: string) => void): HolidayCfg | null
     id,
     name: str(raw.name, 40) ?? builtin?.name ?? id,
     emoji: str(raw.emoji, 16) ?? builtin?.emoji ?? "🎉",
+    color: typeof raw.color === "string" && COLOR_RE.test(raw.color) ? raw.color.toLowerCase() : defaultColor(id),
     builtin: builtin !== undefined,
     enabled: raw.enabled !== false,
     window: normWindow(raw.window, baseWindow, w),
@@ -277,6 +278,7 @@ export function defaultHoliday(id: string): HolidayCfg {
     id: b.id,
     name: b.name,
     emoji: b.emoji,
+    color: b.color,
     builtin: true,
     enabled: true,
     window: b.window,

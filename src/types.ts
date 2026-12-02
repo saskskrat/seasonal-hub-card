@@ -64,6 +64,8 @@ export interface HolidayCfg {
   id: string;
   name: string;
   emoji: string;
+  /** #rrggbb. Always set after normalisation: a built-in holiday's own colour, or a palette colour. */
+  color: string;
   builtin: boolean;
   enabled: boolean;
   window: WindowSpec;

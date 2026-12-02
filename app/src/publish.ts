@@ -9,6 +9,8 @@ export interface HolidayPublic {
   id: string;
   name: string;
   emoji: string;
+  /** #rrggbb, always present. */
+  color: string;
   enabled: boolean;
   in_season: boolean;
   active: boolean;
@@ -29,6 +31,7 @@ export function publicView(store: Store, now: Date): HolidayPublic[] {
       id: h.id,
       name: h.name,
       emoji: h.emoji,
+      color: h.color,
       enabled: h.enabled,
       in_season: h.enabled && isInSeason(h.window, now),
       active: st?.active === true,

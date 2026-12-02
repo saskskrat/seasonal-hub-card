@@ -1,4 +1,5 @@
 import { type AccessMode, deriveKey, MAX_PASSWORD, proofFor, randomHex, RUN_SCRIPT } from "./access";
+import { BUILTIN_HOLIDAYS, COLOR_RE } from "./holidays";
 import { clip } from "./text";
 import { readableOn } from "./contrast";
 import { clear, GestureDetector, h } from "./dom";
@@ -24,6 +25,8 @@ export interface HubHoliday {
   id: string;
   name: string;
   emoji: string;
+  /** The holiday's colour (#rrggbb), or null when neither the app nor the built-in table has one. */
+  color: string | null;
   enabled: boolean;
   in_season: boolean;
   active: boolean;
@@ -42,12 +45,6 @@ export interface CardAction {
   navigation_path?: string;
 }
 const ACTION_NAMES: readonly CardActionName[] = ["toggle", "activate", "activate-music", "revert", "music", "egg", "navigate", "none"];
-
-/** The accent colour of each built-in holiday's icon circle. Anything else uses the theme colour. */
-const ACCENT: Record<string, string> = {
-  christmas: "#e53935", halloween: "#fb8c00", valentines: "#ec407a", stpatricks: "#43a047",
-  easter: "#ab47bc", canadaday: "#e53935", thanksgiving: "#a1662f",
-};
 
 export interface AppCardConfig {
   title: string;
@@ -83,6 +80,8 @@ export function readHolidays(hass: Hass | null): HubHoliday[] {
       id: o.id,
       name: clip(o.name, 60),
       emoji: typeof o.emoji === "string" ? clip(o.emoji, 8) : "🎁",
+      // The app publishes each holiday's colour. An older app does not, so a built-in holiday falls back to its own.
+      color: typeof o.color === "string" && COLOR_RE.test(o.color) ? o.color.toLowerCase() : (BUILTIN_HOLIDAYS.find((b) => b.id === o.id)?.color ?? null),
       enabled: o.enabled === true,
       in_season: o.in_season === true,
       active: o.active === true,
@@ -574,7 +573,7 @@ export class SeasonalHubAppCard extends HTMLElement {
       else this.helpOpen.add(hol.id);
       this.render();
     });
-    const accent = ACCENT[hol.id];
+    const accent = hol.color;
     // Holiday colour as the background: only for a holiday that has a colour, and always with readable text.
     const tint = accent && this.cfg.color_mode === "holiday" ? readableOn(accent) : null;
     const style = accent ? `--accent:${accent}${tint ? `;--bg:${tint.bg};--fg:${tint.fg}` : ""}` : undefined;

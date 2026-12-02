@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.0
+
+- **Every holiday has a colour, and you can change it.** Each holiday editor has a **Colour** picker with **Reset to the default colour**. The built-in holidays keep the colours the card always used (Christmas red, Halloween orange and so on), and a holiday you add yourself gets a default colour too, so none is colourless. The colour is the icon circle on the card, and the background in holiday colour mode, where the text still reaches a 7:1 contrast ratio.
+- Colours are accepted only as six hex digits. Anything else in saved or imported settings is replaced by the holiday's default.
+- The app now publishes each holiday's colour with its other details, and the card reads it from there. An older app without it still works: built-in holidays use their own colour.
+
 ## 0.13.0
 
 - **Card colour: system or holiday.** A card can keep your theme's colour (the default) or use the holiday's own colour as its background. The text is white or near black, whichever reads better, and if a colour is too close to the text for comfort the background is nudged until the text reaches a 7:1 contrast ratio (WCAG AAA). Set it with `color_mode: holiday` on the card, or choose **Card colour** when adding a card from *Dashboard cards*. A holiday without a colour of its own keeps the system colour.
