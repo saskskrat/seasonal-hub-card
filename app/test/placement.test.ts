@@ -91,9 +91,43 @@ describe("P1 where the card goes in a sections view", () => {
   });
 });
 
+describe("P1b a section across the whole dashboard", () => {
+  test("it spans every column of the view, with the card full width inside it", async () => {
+    const { hass, add, view } = rig();
+    (hass.lovelace[""] as { views: Array<Record<string, unknown>> }).views[0]!.max_columns = 2;
+    const r = await add({ place: "wide", at: "top" });
+    const first = view(0).sections?.[0] as unknown as { column_span: number; cards: Cell[] };
+    expect(first.column_span).toBe(2);
+    expect(first.cards[0]?.grid_options).toEqual({ columns: 12 });
+    expect(r.message).toContain("a new section across the whole dashboard at the top");
+  });
+
+  test("a view with no max_columns uses Home Assistant's default of four", async () => {
+    const { add, view } = rig();
+    await add({ place: "wide" });
+    const last = view(0).sections?.at(-1) as unknown as { column_span: number };
+    expect(last.column_span).toBe(4);
+  });
+
+  test("a wrong max_columns is ignored in favour of four, and an explicit width is kept", async () => {
+    const { hass, add, view } = rig();
+    (hass.lovelace[""] as { views: Array<Record<string, unknown>> }).views[0]!.max_columns = "lots";
+    await add({ place: "wide", width: 6 });
+    const last = view(0).sections?.at(-1) as unknown as { column_span: number; cards: Cell[] };
+    expect(last.column_span).toBe(4);
+    expect(last.cards[0]?.grid_options).toEqual({ columns: 6 });
+  });
+
+  test("a plain new section stays one column wide", async () => {
+    const { add, view } = rig();
+    await add({ place: "new" });
+    expect((view(0).sections?.at(-1) as unknown as { column_span?: number }).column_span).toBeUndefined();
+  });
+});
+
 describe("P2 width", () => {
   test("each preset becomes grid_options.columns and is named in the message", async () => {
-    for (const [w, name] of [[12, "full width"], [6, "half wide"], [4, "a third wide"], [3, "a quarter wide"]] as const) {
+    for (const [w, name] of [[12, "the full width of the section"], [6, "half the section"], [4, "a third of the section"], [3, "a quarter of the section"]] as const) {
       const { view, add } = rig();
       const r = await add({ width: w });
       const card = view(0).sections?.[1]?.cards.at(-1) as Cell;

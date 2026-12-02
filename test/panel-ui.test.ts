@@ -15,6 +15,9 @@ const hol = (id: string, name: string, over: Record<string, unknown> = {}) => ({
 let cfg: Record<string, unknown>;
 let access = { mode: "admin", has_password: false, problem: null as string | null };
 let accessPuts: Array<Record<string, unknown>> = [];
+const placedCard = { path: null, dashboard: "Overview", view: 0, view_title: "Home", section: 0, section_title: "Section 1: Lights", card: 2, kind: "This season (dynamic card)", fingerprint: "abc123" };
+let placed: Array<Record<string, unknown>> = [];
+let removed: Array<Record<string, unknown>> = [];
 let added: Array<{ path: string | null; view: number; card: string; at?: string; place?: number | string; width?: number }> = [];
 
 function install(): void {
@@ -28,6 +31,12 @@ function install(): void {
     if (u.endsWith("api/config")) {
       if (init?.method === "PUT") cfg = JSON.parse(String(init.body));
       return body({ config: cfg, defaults: cfg.defaults ?? { devices: [], speakers: [], music_on_activate: false, revert: { mode: "snapshot", stop_music: true } }, inherit: cfg.inherit ?? {}, warnings: [] });
+    }
+    if (u.endsWith("api/dashboards/cards")) return body({ cards: placed });
+    if (u.endsWith("api/dashboards/remove")) {
+      removed.push(JSON.parse(String(init?.body)));
+      placed = [];
+      return body({ backup: "2026-11-29T10-00-00-000Z-rm01", message: 'Removed from "Home".' });
     }
     if (u.endsWith("api/access")) {
       if (init?.method === "PUT") {
@@ -71,6 +80,8 @@ beforeEach(() => {
   added = [];
   access = { mode: "admin", has_password: false, problem: null };
   accessPuts = [];
+  placed = [];
+  removed = [];
   cfg = {
     type: "custom:seasonal-hub-card",
     title: "Seasons",
@@ -219,7 +230,7 @@ describe("V3 add a card to a dashboard from the panel", () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(added).toEqual([{ path: null, view: 0, card: "current", at: "bottom" }]);
     expect(root.textContent).toContain('Added to "Home".');
-    click(root, "Undo the last add");
+    click(root, "Undo the last change");
     await new Promise((r) => setTimeout(r, 20));
     expect(root.textContent).toContain("the dashboard is back as it was");
   });
@@ -229,7 +240,7 @@ describe("V3 add a card to a dashboard from the panel", () => {
     click(root, "Dashboard cards");
     await new Promise((r) => setTimeout(r, 30));
     const titles = [...root.querySelectorAll(".card strong")].map((x) => x.textContent ?? "");
-    expect(titles[1]).toContain("Current holiday card");
+    expect(titles[2]).toContain("Current holiday card");
     expect(root.textContent).toContain("Recommended");
     expect(root.textContent).toContain("v1 · older method");
     expect(titles.some((t) => t.includes("(v1, older method)"))).toBe(true);
@@ -379,8 +390,8 @@ describe("X5 choosing where the card goes and how wide", () => {
     const root = await opens();
     const labels = (id: string): string[] => [...root.querySelectorAll("#" + id + " option")].map((o) => o.textContent ?? "");
     expect(labels("place-at")).toEqual(["Bottom", "Top"]);
-    expect(labels("place-where")).toEqual(["The last section", "Section 1: Lights", "Section 2", "A new section of its own"]);
-    expect(labels("place-width")).toEqual(["The card's own size (half)", "Full width", "Half", "A third", "A quarter"]);
+    expect(labels("place-where")).toEqual(["The last section", "Section 1: Lights", "Section 2", "A new section across the whole dashboard", "A new section, one column wide"]);
+    expect(labels("place-width")).toEqual(["The card's own size (half the section)", "Full width of the section", "Half the section", "A third of the section", "A quarter of the section"]);
     expect((root.querySelector("#place-at") as HTMLSelectElement).value).toBe("bottom");
   });
 
@@ -392,6 +403,14 @@ describe("X5 choosing where the card goes and how wide", () => {
     click(root, "Add to the dashboard above");
     await new Promise((r) => setTimeout(r, 20));
     expect(added).toEqual([{ path: null, view: 0, card: "current", at: "top", place: 1, width: 12 }]);
+  });
+
+  test("a section across the whole dashboard is sent as wide", async () => {
+    const root = await opens();
+    pick(root, "place-where", "wide");
+    click(root, "Add to the dashboard above");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(added[0]).toEqual({ path: null, view: 0, card: "current", at: "bottom", place: "wide" });
   });
 
   test("a new section is sent as new", async () => {
@@ -415,5 +434,51 @@ describe("X5 choosing where the card goes and how wide", () => {
     click(root, "Add to the dashboard above");
     await new Promise((r) => setTimeout(r, 20));
     expect(added[0]).toEqual({ path: null, view: 2, card: "current", at: "bottom" });
+  });
+});
+
+describe("X6 removing a card from the panel", () => {
+  const opens = async (): Promise<HTMLElement> => {
+    const root = await mount();
+    click(root, "Dashboard cards");
+    await new Promise((r) => setTimeout(r, 40));
+    return root;
+  };
+
+  test("with none on a dashboard it says so", async () => {
+    const root = await opens();
+    expect(root.textContent).toContain("Seasonal Hub cards on your dashboards");
+    expect(root.textContent).toContain("None yet.");
+  });
+
+  test("each card is listed with where it is, and Remove asks once before doing anything", async () => {
+    placed = [placedCard];
+    const root = await opens();
+    expect(root.textContent).toContain("This season (dynamic card), on Overview › Home › Section 1: Lights");
+    click(root, "Remove");
+    expect(removed).toEqual([]);
+    expect(root.textContent).toContain("Yes, remove it");
+    click(root, "Keep it");
+    expect(removed).toEqual([]);
+    expect(root.textContent).not.toContain("Yes, remove it");
+  });
+
+  test("confirming sends exactly where the card is and its fingerprint, then offers Undo", async () => {
+    placed = [placedCard];
+    const root = await opens();
+    click(root, "Remove");
+    click(root, "Yes, remove it");
+    await new Promise((r) => setTimeout(r, 40));
+    expect(removed).toEqual([{ path: null, view: 0, section: 0, card: 2, fingerprint: "abc123" }]);
+    expect(root.textContent).toContain('Removed from "Home".');
+    expect(root.textContent).toContain("Undo the last change");
+    expect(root.textContent).toContain("None yet.");
+  });
+
+  test("the Remove button names the card for a screen reader", async () => {
+    placed = [placedCard];
+    const root = await opens();
+    const b = [...root.querySelectorAll("button")].find((x) => x.textContent === "Remove") as HTMLButtonElement;
+    expect(b.getAttribute("aria-label")).toBe("Remove This season (dynamic card), on Overview › Home › Section 1: Lights");
   });
 });

@@ -20,6 +20,7 @@ interface RunLine { label: string; ok: boolean; warn?: boolean; message: string 
 interface RunResult { summary: string; ok: boolean; results: RunLine[] }
 interface Ent { entity_id: string; name: string; caps?: LightCaps }
 interface DashInfo { url_path: string | null; title: string }
+interface PlacedCard { path: string | null; dashboard: string; view: number; view_title: string; section: number | null; section_title: string | null; card: number; kind: string; fingerprint: string }
 interface ViewInfo { index: number; title: string; type: string; sections?: Array<{ index: number; title: string }> }
 interface Ambience { snow: boolean; leaves: boolean }
 type AccessMode = "admin" | "anyone" | "password";
@@ -79,6 +80,8 @@ const S = {
   maEntries: [] as Array<{ entry_id: string; title: string }>,
   playlists: [] as Array<{ name: string; uri: string }>,
   search: "",
+  placed: null as PlacedCard[] | null,
+  removing: null as string | null,
   dash: { list: null as DashInfo[] | null, views: [] as ViewInfo[], path: null as string | null, view: -1, at: "bottom", place: "", width: "", busy: false, undo: null as string | null, note: null as { text: string; bad: boolean } | null },
 };
 
@@ -694,8 +697,9 @@ async function addToDashboard(card: string, title: string): Promise<void> {
   if (S.dash.view < 0 || S.dash.busy) return;
   S.dash.busy = true;
   try {
-    const r = await api<{ backup: string; message: string }>("dashboards/add", { method: "POST", body: { path: S.dash.path, view: S.dash.view, card, at: S.dash.at, place: S.dash.place === "" ? undefined : S.dash.place === "new" ? "new" : Number(S.dash.place), width: S.dash.width === "" ? undefined : Number(S.dash.width) } });
+    const r = await api<{ backup: string; message: string }>("dashboards/add", { method: "POST", body: { path: S.dash.path, view: S.dash.view, card, at: S.dash.at, place: S.dash.place === "" ? undefined : S.dash.place === "new" || S.dash.place === "wide" ? S.dash.place : Number(S.dash.place), width: S.dash.width === "" ? undefined : Number(S.dash.width) } });
     S.dash.undo = r.backup;
+    S.placed = null;
     S.dash.note = { text: `${title}: ${r.message} Open the dashboard and refresh it to see the card.`, bad: false };
   } catch (e) {
     S.dash.note = { text: e instanceof Error ? e.message : "Could not add the card", bad: true };
@@ -710,6 +714,7 @@ async function undoDashboard(): Promise<void> {
   try {
     const r = await api<{ message: string }>("dashboards/undo", { method: "POST", body: { backup: S.dash.undo } });
     S.dash.undo = null;
+    S.placed = null;
     S.dash.note = { text: r.message, bad: false };
   } catch (e) {
     S.dash.note = { text: e instanceof Error ? e.message : "Could not undo", bad: true };
@@ -727,8 +732,8 @@ function placementRow(): Node {
     sel.value = value;
     return h("span", { class: "row" }, h("label", { for: id }, label), sel);
   };
-  const where: Array<[string, string]> = [["", "The last section"], ...(v.sections ?? []).map((s): [string, string] => [String(s.index), s.title]), ["new", "A new section of its own"]];
-  const widths: Array<[string, string]> = [["", "The card's own size (half)"], ["12", "Full width"], ["6", "Half"], ["4", "A third"], ["3", "A quarter"]];
+  const where: Array<[string, string]> = [["", "The last section"], ...(v.sections ?? []).map((s): [string, string] => [String(s.index), s.title]), ["wide", "A new section across the whole dashboard"], ["new", "A new section, one column wide"]];
+  const widths: Array<[string, string]> = [["", "The card's own size (half the section)"], ["12", "Full width of the section"], ["6", "Half the section"], ["4", "A third of the section"], ["3", "A quarter of the section"]];
   const sections = v.type === "sections";
   return h("div", {},
     h("div", { class: "row" },
@@ -761,8 +766,60 @@ function dashboardPicker(): Node {
     ),
     placementRow(),
     S.dash.note ? h("div", { class: `msg ${S.dash.note.bad ? "bad" : ""}`, role: "status" }, S.dash.note.text) : null,
-    S.dash.undo ? h("div", { class: "row" }, h("button", { class: "btn", onclick: () => void undoDashboard() }, "Undo the last add")) : null,
+    S.dash.undo ? h("div", { class: "row" }, h("button", { class: "btn", onclick: () => void undoDashboard() }, "Undo the last change")) : null,
     h("p", { class: "hint" }, "Only dashboards you edit in the Home Assistant interface can be changed. Dashboards written in YAML are not listed."),
+  );
+}
+
+const placedKey = (p: PlacedCard): string => [p.path ?? "", p.view, p.section ?? "", p.card].join("|");
+
+async function loadPlaced(): Promise<void> {
+  S.placed = [];
+  try {
+    S.placed = (await api<{ cards?: PlacedCard[] }>("dashboards/cards")).cards ?? [];
+  } catch (e) {
+    S.dash.note = { text: e instanceof Error ? e.message : "Could not look for your cards", bad: true };
+  }
+  render();
+}
+
+async function removePlaced(p: PlacedCard): Promise<void> {
+  if (S.dash.busy) return;
+  S.dash.busy = true;
+  S.removing = null;
+  try {
+    const r = await api<{ backup: string; message: string }>("dashboards/remove", { method: "POST", body: { path: p.path, view: p.view, section: p.section, card: p.card, fingerprint: p.fingerprint } });
+    S.dash.undo = r.backup;
+    S.dash.note = { text: `${p.kind}: ${r.message} Refresh the dashboard to see it gone.`, bad: false };
+  } catch (e) {
+    S.dash.note = { text: e instanceof Error ? e.message : "Could not remove the card", bad: true };
+  }
+  S.dash.busy = false;
+  S.placed = null;
+  render();
+}
+
+/** The cards this app put on dashboards, each with a Remove button (asks once, and Undo is there afterwards). */
+function placedList(): Node {
+  if (S.placed === null) {
+    void loadPlaced();
+    return h("p", { class: "hint" }, "Looking for your Seasonal Hub cards…");
+  }
+  const where = (p: PlacedCard): string => `${p.kind}, on ${p.dashboard} › ${p.view_title}${p.section_title ? ` › ${p.section_title}` : ""}`;
+  return h("div", { class: "card", style: "margin-bottom:12px" },
+    h("strong", {}, "Seasonal Hub cards on your dashboards"),
+    h("div", { class: "sub" }, "Remove one here. The dashboard is saved first, and Undo puts it back. Cards inside stacks are not listed; remove those in Home Assistant's own editor."),
+    S.placed.length === 0
+      ? h("p", { class: "hint" }, "None yet.")
+      : h("ul", { class: "placed" }, ...S.placed.map((p) =>
+          h("li", {},
+            h("span", {}, where(p)), " ",
+            S.removing === placedKey(p)
+              ? h("span", { class: "row" },
+                  h("button", { class: "btn danger", disabled: S.dash.busy, onclick: () => void removePlaced(p) }, "Yes, remove it"),
+                  h("button", { class: "btn", onclick: () => { S.removing = null; render(); } }, "Keep it"))
+              : h("button", { class: "btn danger", "aria-label": `Remove ${where(p)}`, onclick: () => { S.removing = placedKey(p); render(); } }, "Remove")))),
+    h("div", { class: "row" }, h("button", { class: "btn", onclick: () => { S.placed = null; render(); } }, "Refresh the list")),
   );
 }
 
@@ -772,6 +829,7 @@ function cardsTab(): Node {
   return h("div", {},
     h("p", { class: "hint" }, "Press Add to put a card on a dashboard, or copy the code: Edit dashboard → Add card → Manual, then paste. The card must be installed from the Marketplace first (it ships in this same repository)."),
     dashboardPicker(),
+    placedList(),
     ...snips.map((s) => h("div", { class: "card", style: "margin-bottom:12px" },
       h("strong", {}, s.title), " ",
       s.tag === "recommended" ? h("span", { class: "badge live" }, "Recommended") : null,
