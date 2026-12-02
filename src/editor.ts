@@ -2,7 +2,7 @@ import { buildAutomationYaml } from "./automation";
 import { clip, stripBraces } from "./text";
 import { applyImport, ENTITY_DOMAINS, exportConfig, importConfig, LIMITS, normalizeConfig } from "./config";
 import { clear, h } from "./dom";
-import { describeWindow, parseMD } from "./holidays";
+import { defaultColor, describeWindow, parseMD } from "./holidays";
 import { ignoredConfig, mergeConfig } from "./merge";
 import { listMaEntries, listPlaylists, type MaEntry } from "./music";
 import { describeTouches } from "./plan";
@@ -274,6 +274,7 @@ export class SeasonalHubCardEditor extends HTMLElement {
       id,
       name: clip(stripBraces(name), 40),
       emoji: emoji || "🎉",
+      color: defaultColor(id),
       builtin: false,
       enabled: true,
       window: { type: "fixed", start, end },

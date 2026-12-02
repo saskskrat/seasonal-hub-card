@@ -519,3 +519,43 @@ describe("X7 choosing the card colour when adding", () => {
     expect(root.textContent).toContain("other sections start below it");
   });
 });
+
+describe("X8 a colour for each holiday", () => {
+  const colour = (root: HTMLElement): HTMLInputElement => root.querySelector("#holiday-colour") as HTMLInputElement;
+  const open = async (name: string): Promise<HTMLElement> => {
+    const root = await mount();
+    click(root, "Holidays");
+    click(root, name);
+    return root;
+  };
+
+  test("every holiday editor shows a colour picker already set to the default", async () => {
+    const root = await open("Christmas");
+    expect(colour(root).type).toBe("color");
+    expect(colour(root).value).toBe("#e53935");
+    click(root, "← All holidays");
+    click(root, "Halloween");
+    expect(colour(root).value).toBe("#fb8c00");
+  });
+
+  test("choosing a colour is saved with the holiday", async () => {
+    const root = await open("Christmas");
+    colour(root).value = "#123456";
+    colour(root).dispatchEvent(new Event("change"));
+    click(root, "Save changes");
+    await new Promise((r) => setTimeout(r, 30));
+    const saved = (cfg.holidays as Array<Record<string, unknown>>).find((h) => h.id === "christmas");
+    expect(saved?.color).toBe("#123456");
+  });
+
+  test("Reset to the default colour puts the holiday's own colour back", async () => {
+    const root = await open("Christmas");
+    colour(root).value = "#123456";
+    colour(root).dispatchEvent(new Event("change"));
+    click(root, "Reset to the default colour");
+    expect(colour(root).value).toBe("#e53935");
+    click(root, "Save changes");
+    await new Promise((r) => setTimeout(r, 30));
+    expect((cfg.holidays as Array<Record<string, unknown>>).find((h) => h.id === "christmas")?.color).toBe("#e53935");
+  });
+});
