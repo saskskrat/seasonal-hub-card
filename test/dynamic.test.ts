@@ -267,3 +267,18 @@ describe("D3 the look of the original Mushroom tile, the info icon and tooltips"
     expect(c.tap_action).toEqual({ action: "toggle" });
   });
 });
+
+describe("D4 the tooltip stays out of the way of the open help panel", () => {
+  test("an open help panel marks its row so the tooltip is hidden there", () => {
+    const hass = new FakeHass([hol("christmas")]);
+    const el = mount({ current: true }, hass);
+    const item = (): HTMLElement => root(el).querySelector(".item") as HTMLElement;
+    expect(item().classList.contains("open")).toBe(false);
+    (root(el).querySelector("button.info") as HTMLButtonElement).click();
+    expect(item().classList.contains("open")).toBe(true);
+    expect(root(el).querySelector("style")?.textContent).toContain(".item.open button.main .tip{display:none}");
+    (root(el).querySelector("button.info") as HTMLButtonElement).click();
+    expect(item().classList.contains("open")).toBe(false);
+    el.remove();
+  });
+});

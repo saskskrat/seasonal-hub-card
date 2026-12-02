@@ -151,6 +151,7 @@ button.main:focus-visible{outline:3px solid var(--primary-color,#03a9f4)}
 .tip{display:none;position:absolute;z-index:5;left:0;top:100%;margin-top:4px;padding:8px 10px;border-radius:8px;background:var(--primary-text-color,#212121);color:var(--card-background-color,#fff);font-size:.8rem;max-width:260px;box-shadow:0 4px 14px rgba(0,0,0,.3)}
 .tip .tl{display:block}
 button.main:hover .tip,button.main:focus-visible .tip{display:block}
+.item.open button.main .tip{display:none}
 .acts{display:flex;gap:6px;flex-wrap:wrap}
 button.a{all:unset;box-sizing:border-box;cursor:pointer;padding:6px 10px;min-height:32px;border-radius:8px;border:1px solid var(--divider-color,#ccc);font-size:.85rem}
 button.a:focus-visible{outline:3px solid var(--primary-color,#03a9f4)}
@@ -387,7 +388,7 @@ export class SeasonalHubAppCard extends HTMLElement {
       this.render();
     });
     const accent = ACCENT[hol.id];
-    return h("div", { class: "item", style: accent ? `--accent:${accent}` : undefined },
+    return h("div", { class: open ? "item open" : "item", style: accent ? `--accent:${accent}` : undefined },
       h("div", { class: "tile" }, this.mainTarget(hol), info),
       open ? h("div", { class: "help", id: helpId }, h("p", { text: this.helpText(hol) }), this.buttons(hol)) : null,
     );
