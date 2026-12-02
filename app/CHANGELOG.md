@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.1
+
+- **Fixed: tapping a holiday card did nothing on a touch screen.** A touch screen reports the finger leaving right after it lifts, and the card took that as a press that slid away and dropped the tap. Tap, press and hold, and double-tap now work on a tablet.
+- Touch screens no longer show the hover tooltip. The ⓘ button explains the gestures there. The Activate, Revert and music buttons live in the ⓘ panel, as in the original card.
+
 ## 0.10.0
 
 - **Choose who can run holidays from a card.** A new section at the bottom of *Main settings* sets it: **Admins only** (what it was), **Anyone signed in to Home Assistant** (good for a tablet or family account), or **Anyone who knows a password**. The panel and every setting stay admin-only.

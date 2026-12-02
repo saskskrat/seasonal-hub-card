@@ -163,6 +163,30 @@ describe("D2 tap, hold and double tap (the original card's gestures)", () => {
     el.remove();
   });
 
+  test("on a touch screen pointerleave follows pointerup and must not swallow the tap", async () => {
+    const hass = new FakeHass([hol("christmas")]);
+    const el = mount({ current: true }, hass);
+    fire(main(el), "pointerdown");
+    fire(main(el), "pointerup");
+    fire(main(el), "pointerleave");
+    await wait(100);
+    expect(sent(hass)).toEqual(["activate"]);
+    el.remove();
+  });
+
+  test("a double tap on a touch screen still puts things back", async () => {
+    const hass = new FakeHass([hol("christmas")]);
+    const el = mount({ current: true }, hass);
+    for (let i = 0; i < 2; i++) {
+      fire(main(el), "pointerdown");
+      fire(main(el), "pointerup");
+      fire(main(el), "pointerleave");
+    }
+    await wait(120);
+    expect(sent(hass)).toEqual(["revert"]);
+    el.remove();
+  });
+
   test("a press that slides away is cancelled", async () => {
     const hass = new FakeHass([hol("christmas")]);
     const el = mount({ current: true }, hass);
@@ -229,6 +253,13 @@ describe("D3 the look of the original Mushroom tile, the info icon and tooltips"
     const tip = root(el).querySelector("[role=tooltip]") as HTMLElement;
     expect(tip.textContent).toContain("Press and hold: put things back");
     expect(tip.textContent).not.toContain("Double-tap");
+    el.remove();
+  });
+
+  test("touch screens never show the hover tooltip", () => {
+    const hass = new FakeHass([hol("christmas")]);
+    const el = mount({ current: true }, hass);
+    expect(root(el).querySelector("style")?.textContent).toContain("@media (hover:none){.tip{display:none!important}}");
     el.remove();
   });
 
