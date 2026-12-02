@@ -13,6 +13,8 @@ const hol = (id: string, name: string, over: Record<string, unknown> = {}) => ({
 });
 
 let cfg: Record<string, unknown>;
+let access = { mode: "admin", has_password: false, problem: null as string | null };
+let accessPuts: Array<Record<string, unknown>> = [];
 let added: Array<{ path: string | null; view: number; card: string }> = [];
 
 function install(): void {
@@ -26,6 +28,16 @@ function install(): void {
     if (u.endsWith("api/config")) {
       if (init?.method === "PUT") cfg = JSON.parse(String(init.body));
       return body({ config: cfg, defaults: cfg.defaults ?? { devices: [], speakers: [], music_on_activate: false, revert: { mode: "snapshot", stop_music: true } }, inherit: cfg.inherit ?? {}, warnings: [] });
+    }
+    if (u.endsWith("api/access")) {
+      if (init?.method === "PUT") {
+        const b = JSON.parse(String(init.body)) as Record<string, unknown>;
+        accessPuts.push(b);
+        if (b.remove_password === true) access.has_password = false;
+        if (typeof b.password === "string") access.has_password = true;
+        access.mode = String(b.mode);
+      }
+      return body(access);
     }
     if (u.endsWith("api/dashboards")) return body({ dashboards: [{ url_path: null, title: "Overview" }, { url_path: "johnhub", title: "JohnHub" }, { url_path: "tablet", title: "Tablet" }] });
     if (u.includes("api/dashboards/views")) return body({ views: [{ index: 0, title: "Home", type: "sections" }, { index: 1, title: "Kiosk", type: "panel" }] });
@@ -57,6 +69,8 @@ const useMainBoxes = (root: HTMLElement): HTMLInputElement[] =>
 beforeEach(() => {
   localStorage.clear();
   added = [];
+  access = { mode: "admin", has_password: false, problem: null };
+  accessPuts = [];
   cfg = {
     type: "custom:seasonal-hub-card",
     title: "Seasons",
@@ -280,5 +294,70 @@ describe("V5 ambience switches", () => {
     click(root, "Save changes");
     await new Promise((r) => setTimeout(r, 20));
     expect((cfg.ambience as { snow: boolean; leaves: boolean })).toEqual({ snow: false, leaves: true });
+  });
+});
+
+describe("X4 who can run holidays", () => {
+  const radio = (root: HTMLElement, label: string): HTMLInputElement =>
+    [...root.querySelectorAll('input[type="radio"]')].find((b) => b.closest("label")?.textContent?.includes(label)) as HTMLInputElement;
+  const pick = (r: HTMLInputElement): void => { r.checked = true; r.dispatchEvent(new Event("change")); };
+
+  test("three choices, admins only first, and no password box until Password is chosen", async () => {
+    const root = await mount();
+    expect(root.textContent).toContain("Who can run holidays from a card");
+    expect(radio(root, "Admins only").checked).toBe(true);
+    expect(radio(root, "Anyone signed in").checked).toBe(false);
+    expect(root.querySelector("#access-password")).toBeNull();
+    pick(radio(root, "Anyone who knows a password"));
+    expect(root.querySelector("#access-password")).not.toBeNull();
+    expect((root.querySelector("#access-password") as HTMLInputElement).type).toBe("password");
+  });
+
+  test("choosing anyone and saving sends only the mode", async () => {
+    const root = await mount();
+    pick(radio(root, "Anyone signed in"));
+    click(root, "Save access");
+    await new Promise((r) => setTimeout(r, 30));
+    expect(accessPuts).toEqual([{ mode: "anyone" }]);
+  });
+
+  test("setting a password sends it once and the panel never shows it back", async () => {
+    const root = await mount();
+    pick(radio(root, "Anyone who knows a password"));
+    const input = root.querySelector("#access-password") as HTMLInputElement;
+    input.value = "tinsel";
+    input.dispatchEvent(new Event("input"));
+    click(root, "Save access");
+    await new Promise((r) => setTimeout(r, 30));
+    expect(accessPuts).toEqual([{ mode: "password", password: "tinsel" }]);
+    expect(root.textContent).not.toContain("tinsel");
+    expect((root.querySelector("#access-password") as HTMLInputElement).value).toBe("");
+    expect(root.textContent).toContain("Remove password");
+    expect(root.textContent).toContain("New password (leave empty to keep the current one)");
+  });
+
+  test("changing the password is one box and one button, and removing it is one more button", async () => {
+    access = { mode: "password", has_password: true, problem: null };
+    const root = await mount();
+    const input = root.querySelector("#access-password") as HTMLInputElement;
+    input.value = "two";
+    input.dispatchEvent(new Event("input"));
+    click(root, "Save access");
+    await new Promise((r) => setTimeout(r, 30));
+    expect(accessPuts[0]).toEqual({ mode: "password", password: "two" });
+    click(root, "Remove password");
+    await new Promise((r) => setTimeout(r, 30));
+    expect(accessPuts[1]).toEqual({ mode: "admin", remove_password: true });
+  });
+
+  test("a problem making the script in Home Assistant is shown", async () => {
+    access = { mode: "anyone", has_password: false, problem: "could not save script seasonal_hub_run (403)" };
+    const root = await mount();
+    expect(root.textContent).toContain("could not save script seasonal_hub_run (403)");
+  });
+
+  test("the choices are in a labelled group for screen readers", async () => {
+    const root = await mount();
+    expect(root.querySelector('[role="radiogroup"]')?.getAttribute("aria-label")).toBe("Who can run holidays from a card");
   });
 });

@@ -1,5 +1,6 @@
 import { describeWindow, isInSeason } from "../../src/holidays";
 import { activeAmbience } from "./ambience";
+import type { Access } from "./access";
 import type { Store } from "./store";
 
 export const HUB_SENSOR = "sensor.seasonal_hub";
@@ -47,7 +48,7 @@ export interface Setter {
  * binary sensor per holiday. These entities belong to no integration, so Home Assistant
  * forgets them on restart. The app republishes on start and on a heartbeat.
  */
-export async function publish(setter: Setter, store: Store, now: Date): Promise<void> {
+export async function publish(setter: Setter, store: Store, now: Date, access?: Access): Promise<void> {
   const view = publicView(store, now);
   await setter.setState(HUB_SENSOR, String(view.filter((v) => v.in_season).length), {
     friendly_name: "Seasonal Hub",
@@ -55,6 +56,9 @@ export async function publish(setter: Setter, store: Store, now: Date): Promise<
     holidays: view,
     ambience: activeAmbience(store.ambience, store.effective().holidays, now),
     updated: now.toISOString(),
+    // Who may run a holiday, and what a card needs to ask for one. Absent means admins only (older apps).
+    access: access ? access.publicView() : { mode: "admin" },
+    results: access ? access.results : [],
   });
   for (const v of view) {
     await setter.setState(binaryId(v.id), v.in_season ? "on" : "off", {
