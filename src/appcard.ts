@@ -188,6 +188,7 @@ button.main:focus-visible{outline:3px solid var(--primary-color,#03a9f4)}
 .tip .tl{display:block}
 button.main:hover .tip,button.main:focus-visible .tip{display:block}
 .item.open button.main .tip{display:none}
+@media (hover:none){.tip{display:none!important}}
 .acts{display:flex;gap:6px;flex-wrap:wrap}
 button.a{all:unset;box-sizing:border-box;cursor:pointer;padding:6px 10px;min-height:32px;border-radius:8px;border:1px solid var(--divider-color,#ccc);font-size:.85rem}
 button.a:focus-visible{outline:3px solid var(--primary-color,#03a9f4)}
@@ -491,10 +492,26 @@ export class SeasonalHubAppCard extends HTMLElement {
       h("span", { class: "name" }, h("span", { class: "t", text: primary }), h("span", { class: "s", text: secondary })),
       this.cfg.tooltips ? this.tooltip(hol, tipId) : null,
     );
-        el.addEventListener("pointerdown", (e) => { if ((e as PointerEvent).button > 0) return; g.down(); });
-    el.addEventListener("pointerup", () => g.up());
-    el.addEventListener("pointerleave", () => g.cancel());
-    el.addEventListener("pointercancel", () => g.cancel());
+    // A touch screen sends pointerleave right after pointerup. That must not cancel the tap that is waiting
+    // for a possible second tap, so a press only counts as slid-away while the finger or button is still down.
+    let pressed = false;
+    el.addEventListener("pointerdown", (e) => {
+      if ((e as PointerEvent).button > 0) return;
+      pressed = true;
+      g.down();
+    });
+    el.addEventListener("pointerup", () => {
+      if (!pressed) return;
+      pressed = false;
+      g.up();
+    });
+    const slide = (): void => {
+      if (!pressed) return;
+      pressed = false;
+      g.cancel();
+    };
+    el.addEventListener("pointerleave", slide);
+    el.addEventListener("pointercancel", slide);
     el.addEventListener("contextmenu", (e) => e.preventDefault());
     // A click with no pointer behind it comes from the keyboard or a screen reader: that is a tap.
     el.addEventListener("click", (e) => { if (e.detail === 0) this.run(a.tap, hol); });
